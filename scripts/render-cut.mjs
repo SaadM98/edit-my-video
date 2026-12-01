@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// Apply edit.json: write cut.mp4 (tightened video, clean loud audio) and
+// words-cut.json (caption words on the new timeline + where the cuts land).
+//   node render-cut.mjs <project>
+import fs from "node:fs";
+import { probe, project, readJSON, run, writeJSON } from "./lib.mjs";
+
+const P = project(process.argv[2]);
+const T = readJSON(P.f("words.json"), null);
+const edit = readJSON(P.f("edit.json"), null);
+if (!T || !edit) throw new Error("Run transcribe.mjs and plan.mjs first.");
+const info = probe(P.meta.source);
+const fps = info.fps;
+const snap = (t) => Math.round(t * fps) / fps;
+
+// Keep = everything not inside an active cut, snapped to whole frames so
+// picture and sound stay in sync across dozens of joins.
+const active = edit.cuts.filter((c) => c.on).sort((a, b) => a.start - b.start);
+const keeps = [];
+let t = 0;
+for (const c of active) {
+  if (c.start > t) keeps.push([t, c.start]);
+  t = Math.max(t, c.end);
+}
+if (t < info.duration) keeps.push([t, info.duration]);
+const segs = keeps
+  .map(([a, b]) => [snap(a), Math.min(snap(b), Math.floor(info.duration * fps) / fps)])
+  .filter(([a, b]) => b - a >= 3 / fps);
+if (!segs.length) throw new Error("Nothing left after cuts.");
+
+// Long side capped at 1920 so 4K phone clips stay fast; even sizes for x264.
+const scale = Math.min(1, 1920 / Math.max(info.width, info.height));
+const W = Math.round((info.width * scale) / 2) * 2, H = Math.round((info.height * scale) / 2) * 2;
+const n = segs.length;
+const parts = [
+  // Light, clean grade: a touch more contrast and colour, gentle sharpening ("crisp").
+  `[0:v]fps=${fps},scale=${W}:${H}:flags=lanczos,setsar=1,eq=contrast=1.06:saturation=1.12:gamma=0.98,` +
+    `unsharp=5:5:0.45:5:5:0,split=${n}${segs.map((_, i) => `[vi${i}]`).join("")}`,
+  `[0:a]aresample=48000,asplit=${n}${segs.map((_, i) => `[ai${i}]`).join("")}`,
+];
+const F = 0.03; // 30 ms fades at every join: no clicks
+segs.forEach(([a, b], i) => {
+  const d = (b - a).toFixed(4);
+  parts.push(`[vi${i}]trim=start=${a.toFixed(4)}:end=${b.toFixed(4)},setpts=PTS-STARTPTS[v${i}]`);
+  parts.push(`[ai${i}]atrim=start=${a.toFixed(4)}:end=${b.toFixed(4)},asetpts=PTS-STARTPTS,` +
+    `afade=t=in:st=0:d=${F},afade=t=out:st=${(b - a - F).toFixed(4)}:d=${F}[a${i}]`);
+  void d;
+});
+parts.push(`${segs.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${n}:v=1:a=1[cv][ca]`);
+// Rumble filter + loudness to social-media level (-14 LUFS).
+// Gentle "better than nothing" voice cleanup (feature "audio", on by default). Deliberately light:
+// a little noise reduction, a touch of warmth + clarity, soft de-ess, mild compression.
+const feats = readJSON(P.f("picks.json"), {}).features || {};
+const clean = feats.audio === false ? "" :
+  "afftdn=nr=8:nf=-42:tn=1," +                                  // light noise reduction, tracks the room
+  "equalizer=f=120:t=q:w=1:g=1.5,equalizer=f=350:t=q:w=1.2:g=-1.5," + // warmth, less boxy phone sound
+  "equalizer=f=3500:t=q:w=1.5:g=2,deesser=i=0.3," +             // clarity, softer "s"
+  "acompressor=threshold=-22dB:ratio=2.2:attack=15:release=180:makeup=1.5,";
+parts.push(`[ca]highpass=f=75,${clean}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[outa]`);
+
+// Write to a temp file and swap in at the end, so nothing reading cut.mp4
+// (the cutout model, the preview page) ever sees a half-written file.
+const out = P.f("cut.mp4");
+const partial = P.f("cut.partial.mp4");
+run("ffmpeg", ["-v", "error", "-y", "-i", P.meta.source, "-filter_complex", parts.join(";"),
+  "-map", "[cv]", "-map", "[outa]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+  "-pix_fmt", "yuv420p", "-r", String(fps), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", partial]);
+fs.renameSync(partial, out);
+
+// Caption words on the new timeline; filler/cut words dropped.
+let offset = 0;
+const segMap = segs.map(([a, b]) => { const m = { a, b, out: offset }; offset += b - a; return m; });
+const toOut = (time) => {
+  const s = segMap.find((m) => time >= m.a - 1e-3 && time <= m.b + 1e-3);
+  return s ? s.out + Math.min(Math.max(time, s.a), s.b) - s.a : null;
+};
+const words = [];
+for (const w of T.words) {
+  if (w.filler) continue;
+  const mid = (w.start + w.end) / 2;
+  if (!segMap.some((m) => mid >= m.a && mid <= m.b)) continue;
+  const s = toOut(Math.max(w.start, segMap.find((m) => mid >= m.a && mid <= m.b).a));
+  const e = toOut(Math.min(w.end, segMap.find((m) => mid >= m.a && mid <= m.b).b));
+  words.push({ id: w.id, text: w.text, start: +s.toFixed(3), end: +Math.max(e, s + 0.05).toFixed(3) });
+}
+const realDur = Number(run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).trim());
+// Where each active cut lands in cut.mp4 (for "jump to this cut" in the picker).
+const cutsOut = {};
+for (const c of active) {
+  const next = segMap.find((m) => m.a >= c.end - 1e-3);
+  if (next) cutsOut[c.id] = +next.out.toFixed(3);
+}
+writeJSON(P.f("words-cut.json"), {
+  duration: realDur, width: W, height: H, fps,
+  joins: segMap.slice(1).map((m) => +m.out.toFixed(3)),
+  cutsOut,
+  words,
+});
+console.log(`cut.mp4: ${realDur.toFixed(1)}s (from ${info.duration.toFixed(1)}s), ${n} pieces, ${W}x${H}`);

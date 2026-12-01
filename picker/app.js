@@ -1,0 +1,492 @@
+/* edit-my-video picker page. Talks to picker/server.mjs. */
+(function () {
+  "use strict";
+  var S = null; // server state
+  var step = "cuts";
+  var ALL_STEPS = [["choose", "Choose"], ["cuts", "Cuts"], ["captions", "Captions"], ["graphics", "Extras"], ["export", "Export"]];
+  var FEATURES = [
+    ["cuts", "Cut long pauses and retakes", "Keeps everything you say; only removes dead air and do-overs."],
+    ["captions", "Captions", "Word-by-word captions, placed clear of the app buttons."],
+    ["graphics", "Light graphics", "Opening title, name tag, info cards when you mention key points."],
+    ["fullscreen", "Full-screen moments", "You shrink into a corner while a designed slide takes over."],
+    ["zoom", "Zoom at cuts", "Subtle punch-ins that hide the jumps between cuts."],
+    ["sfx", "Sound effects", "Quiet whooshes and clicks under the graphics."],
+    ["audio", "Clean up my audio", "Lightly reduces background noise and makes your voice clearer. Stays natural."],
+  ];
+  function feat() { return Object.assign({ cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true }, S.picks.features || {}, local.features || {}); }
+  function stepsNow() {
+    var f = feat();
+    return ALL_STEPS.filter(function (x) {
+      if (x[0] === "cuts") return f.cuts;
+      if (x[0] === "captions") return f.captions;
+      if (x[0] === "graphics") return f.graphics || f.fullscreen || f.zoom || f.sfx;
+      return true;
+    }).map(function (x, i) { return [x[0], (i + 1) + " · " + x[1]]; });
+  }
+  var overlayOn = false;
+  /** Preview-only: where Instagram/TikTok/Shorts put their own buttons and text. Never rendered. */
+  function overlay(stage, on) {
+    var o = stage.querySelector(".app-overlay");
+    if (!on) { if (o) o.remove(); return; }
+    if (o) return;
+    var W = S.scene.W, H = S.scene.H, u = Math.min(W, H) / 1080;
+    if (H <= W) return;
+    o = document.createElement("div"); o.className = "app-overlay";
+    o.innerHTML = "<div style=\"top:0;left:0;right:0;height:" + 250 * u + "px\">Top bar</div>" +
+      "<div style=\"bottom:0;left:0;right:0;height:" + 480 * u + "px\">Caption · username · audio</div>" +
+      "<div style=\"top:" + 0.42 * H + "px;bottom:" + 480 * u + "px;right:0;width:" + 150 * u + "px\">Buttons</div>";
+    stage.appendChild(o);
+  }
+  var STYLE_ORDER = ["kinetic", "duo", "stack", "negative", "serif", "behind", "pop", "highlight"];
+  var SWATCHES = ["#FFD60A", "#22C55E", "#FF7A3D", "#60A5FA", "#F472B6", "#FFFFFF", "#D6B46C"];
+  var MOMENT_NAMES = { hook: "Opening title", lower: "Name tag", callout: "Info card", stat: "Big number", listing: "Listing card",
+    location: "Location pin", push: "Push-in zoom", list: "Full-screen list", big: "Full-screen statement", cta: "End card",
+    burst: "Big phrase", strike: "Strike-through", xmark: "Red X", circle: "Circled words", stamp: "Stamp", icon: "3D icon",
+    photo: "Photo cards", blackout: "Black screen text", mono: "Black & white", shake: "Impact shake" };
+  var local = {};
+  var clock = null;
+  var poller = null;
+
+  var css = document.createElement("style");
+  css.textContent = [EMVCaptions.fontFaceCSS("/assets/fonts/"), EMVCaptions.css(), EMVGraphics.css(), EMVReel.css(), EMVScene.css()].join("\n");
+  document.head.appendChild(css);
+
+  function $(id) { return document.getElementById(id); }
+  function all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function plain(s) { return String(s || "").replace(/[*~]/g, "").replace(/\|/g, " "); }
+  function fmt(t) { t = Math.max(0, t || 0); var m = Math.floor(t / 60), s = Math.floor(t - m * 60); return m + ":" + (s < 10 ? "0" : "") + s; }
+  function api(path, body) {
+    return fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})
+      .then(function (r) { return r.json(); });
+  }
+  function load() { return api("/api/state").then(function (s) { S = s; return s; }); }
+  function src(file, key) { return "/p/" + file + "?v=" + Math.round(S.files[key] || 0); }
+  function pick(k) { return local[k] !== undefined ? local[k] : S.picks[k]; }
+  function savePicks(keys) {
+    var body = {};
+    keys.forEach(function (k) { if (local[k] !== undefined) body[k] = local[k]; });
+    return api("/api/picks", body).then(load).then(function () { keys.forEach(function (k) { delete local[k]; }); });
+  }
+  function moments() {
+    var off = pick("momentsOff") || [];
+    var f = feat(), FULL = { list: 1, big: 1, cta: 1 };
+    return (S.scene.moments || []).filter(function (m) { return FULL[m.type] ? f.fullscreen : f.graphics; })
+      .map(function (m) { var c = Object.assign({}, m); c.off = off.indexOf(m.id) >= 0; return c; });
+  }
+
+  /** Same rule as compose.mjs: these need the speaker cutout for the whole clip. */
+  function behindAllM(m) { return (m.type === "burst" && m.behind) || (m.type === "icon" && m.behind !== false); }
+
+  function stopAll() {
+    if (clock) { clock.destroy(); clock = null; }
+    if (poller) { clearInterval(poller); poller = null; }
+  }
+
+  function setBar(note, label, onClick, disabled) {
+    $("bar").innerHTML = '<div class="note">' + (note || "") + "</div>" +
+      (label ? '<button class="primary" id="go"' + (disabled ? " disabled" : "") + ">" + label + "</button>" : "");
+    if (label && onClick && !disabled) $("go").onclick = onClick;
+  }
+
+  function nav() {
+    var STEPS = stepsNow();
+    var idx = STEPS.findIndex(function (s) { return s[0] === step; });
+    $("steps").innerHTML = STEPS.map(function (s, i) {
+      return '<button data-step="' + s[0] + '" class="' + (s[0] === step ? "on" : "") + (i < idx ? " done" : "") + '">' + s[1] + "</button>";
+    }).join("");
+    all("#steps button").forEach(function (b) { b.onclick = function () { go(b.dataset.step); }; });
+  }
+
+  function go(next) {
+    stopAll();
+    step = next;
+    nav();
+    ({ choose: viewChoose, cuts: viewCuts, captions: viewCaptions, graphics: viewGraphics, export: viewExport })[step]();
+    window.scrollTo(0, 0);
+  }
+
+  // ---------- shared preview stage (same scene as the render) -----------------
+  function makeStage(frame, opts) {
+    var Sc = S.scene, W = Sc.W, H = Sc.H;
+    var mixedCaps = opts.style === "negative" || opts.style === "stack";
+    var wantsCutout = (EMVCaptions.STYLES[opts.style] && EMVCaptions.STYLES[opts.style].behind) || mixedCaps ||
+      (opts.moments || []).some(function (m) { return !m.off && (m.type === "hook" || behindAllM(m)); });
+    var cutoutOn = Boolean(wantsCutout && S.files.subject);
+    frame.innerHTML = "";
+    var stage = document.createElement("div");
+    stage.className = "stage";
+    stage.style.width = W + "px";
+    stage.style.height = H + "px";
+    stage.innerHTML = EMVScene.html({ D: S.cut.duration, video: src("cut.mp4", "cut"), cutout: cutoutOn ? src("subject.webm", "subject") : null, pos: Sc.pos });
+    frame.appendChild(stage);
+    var videos = all("video", stage);
+    videos.forEach(function (v) { v.muted = true; v.playsInline = true; v.preload = "auto"; });
+
+    var s = { frame: frame, stage: stage, base: videos[0], videos: videos, tl: null, opts: opts };
+    s.fit = function () {
+      var avail = frame.parentNode.clientWidth;
+      var w = Math.min(avail, opts.maxH ? (opts.maxH * W) / H : avail);
+      frame.style.width = Math.round(w) + "px";
+      frame.style.height = Math.round((w * H) / W) + "px";
+      stage.style.transform = "scale(" + w / W + ")";
+    };
+    s.build = function () {
+      ["gfx-back", "behind", "gfx-front", "cap-top"].forEach(function (id) {
+        var l = stage.querySelector("#" + id); l.innerHTML = ""; l.className = "emv-layer"; l.removeAttribute("style");
+      });
+      gsap.set(["speaker-frame", "speaker-push", "speaker"].map(function (id) { return stage.querySelector("#" + id); }), { clearProps: "all" });
+      var tl = gsap.timeline({ paused: true });
+      EMVScene.build({
+        gsap: gsap, tl: tl, root: stage, data: {
+          W: W, H: H, duration: S.cut.duration, style: opts.style, accent: opts.accent, theme: opts.theme || "editorial",
+          gfxAccent: opts.gfxAccent || Sc.brand.accent || null, brand: Sc.brand, moments: opts.moments || [], words: S.cut.words,
+          joins: S.cut.joins, punch: Boolean(opts.punch), fixes: S.picks.fixes, replace: S.picks.replace, hasCutout: cutoutOn,
+          headTop: Sc.framing.headTop, iconBase: "/assets/icons/", photoBase: "/p/",
+        },
+      });
+      s.tl = tl;
+      // Same window the render uses: whole clip for Behind You captions, else just the hook title(s).
+      s.cutout = cutoutOn ? videos[1] : null;
+      s.cutWin = null;
+      if (s.cutout && !mixedCaps && !(EMVCaptions.STYLES[opts.style] && EMVCaptions.STYLES[opts.style].behind) && !(opts.moments || []).some(function (m) { return !m.off && behindAllM(m); })) {
+        var hooks = EMVGraphics.schedule(opts.moments || [], S.cut.words, S.cut.duration).filter(function (p) { return p.m.type === "hook"; });
+        s.cutWin = hooks.length ? [Math.min.apply(null, hooks.map(function (h) { return h.t0; })) - 0.3,
+          Math.max.apply(null, hooks.map(function (h) { return h.t1; })) + 0.3] : [-1, -1];
+      }
+      s.cues = opts.sfx ? EMVGraphics.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration })
+        .concat(EMVReel.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration, joins: S.cut.joins, punch: Boolean(opts.punch) })) : [];
+      if (clock) tl.seek(clock.time());
+    };
+    s.fit();
+    s.build();
+    overlay(stage, overlayOn);
+    return s;
+  }
+
+  /** Keeps several stages in lockstep off the first one's clock; plays sound cues. */
+  function Clock(stages, ui) {
+    var master = stages[0].base;
+    var vids = [];
+    stages.forEach(function (s) { vids = vids.concat(s.videos); });
+    var raf = 0, alive = true, lastT = 0;
+    master.muted = false;
+    function tick() {
+      if (!alive) return;
+      var t = master.currentTime;
+      // Keep every other video locked to the master: exact when paused; while
+      // playing, nudge its speed instead of jumping (jumps stutter, drift ghosts).
+      vids.forEach(function (v) {
+        if (v === master) return;
+        var d = v.currentTime - t;
+        if (master.paused) {
+          if (!v.paused) v.pause();
+          if (Math.abs(d) > 0.01) v.currentTime = t;
+          return;
+        }
+        if (v.paused) v.play().catch(function () {});
+        if (Math.abs(d) > 0.3) { v.currentTime = t; v.playbackRate = 1; }
+        else v.playbackRate = Math.abs(d) < 0.015 ? 1 : 1 - Math.max(-0.12, Math.min(0.12, d * 3));
+      });
+      // The cut-out copy of the speaker only shows while something sits behind them.
+      stages.forEach(function (s) {
+        if (s.cutout) s.cutout.style.visibility = !s.cutWin || (t >= s.cutWin[0] && t <= s.cutWin[1]) ? "visible" : "hidden";
+      });
+      stages.forEach(function (s) { if (s.tl) s.tl.seek(t); });
+      if (!master.paused && !master.muted && t > lastT && t - lastT < 0.5) {
+        (stages[0].cues || []).forEach(function (c) {
+          if (c.t > lastT && c.t <= t && S.sfx[c.name]) { var a = new Audio("/sfx/" + S.sfx[c.name]); a.volume = c.vol; a.play().catch(function () {}); }
+        });
+      }
+      lastT = t;
+      if (ui) ui(t, !master.paused);
+      raf = requestAnimationFrame(tick);
+    }
+    raf = requestAnimationFrame(tick);
+    function onResize() { stages.forEach(function (s) { s.fit(); }); }
+    window.addEventListener("resize", onResize);
+    return {
+      time: function () { return master.currentTime; },
+      toggle: function () { var p = master.paused; vids.forEach(function (v) { if (p) v.play().catch(function () {}); else v.pause(); }); },
+      seek: function (t) { vids.forEach(function (v) { v.currentTime = t; }); lastT = t; },
+      sound: function (on) { master.muted = !on; },
+      destroy: function () {
+        alive = false; cancelAnimationFrame(raf); window.removeEventListener("resize", onResize);
+        vids.forEach(function (v) { v.pause(); v.removeAttribute("src"); v.load(); });
+      },
+    };
+  }
+
+  function transportHTML() {
+    return '<div class="transport"><button class="round" id="pp">▶</button>' +
+      '<input type="range" id="scrub" min="0" max="' + S.cut.duration + '" step="0.01" value="0">' +
+      '<div class="time" id="tm">0:00 / ' + fmt(S.cut.duration) + "</div>" +
+      '<button class="ghost" id="snd">Sound on</button><label class="ovl"><input type="checkbox" id="ovl"' + (overlayOn ? " checked" : "") + '> Show app overlay</label></div>';
+  }
+  function wireTransport() {
+    var scrubbing = false, soundOn = true;
+    $("pp").onclick = function () { clock.toggle(); };
+    $("scrub").oninput = function () { scrubbing = true; clock.seek(Number(this.value)); };
+    $("scrub").onchange = function () { scrubbing = false; };
+    if ($("ovl")) $("ovl").onchange = function () { overlayOn = this.checked; all(".stage").forEach(function (st) { overlay(st, overlayOn); }); };
+    $("snd").onclick = function () { soundOn = !soundOn; clock.sound(soundOn); this.textContent = soundOn ? "Sound on" : "Sound off"; };
+    return function ui(t, playing) {
+      $("pp").textContent = playing ? "❚❚" : "▶";
+      if (!scrubbing) $("scrub").value = t;
+      $("tm").textContent = fmt(t) + " / " + fmt(S.cut.duration);
+    };
+  }
+
+  // ---------- Choose: what this video gets --------------------------------------
+  function nextAfter(cur) {
+    var st = stepsNow(), i = st.findIndex(function (x) { return x[0] === cur; });
+    return (st[i + 1] || st[st.length - 1])[0];
+  }
+  function viewChoose() {
+    var f = feat();
+    $("view").innerHTML = '<h1>What should this video get?</h1><p class="sub">Tick what you want. Captions with light touches suit most videos.</p>' +
+      '<div class="card" style="max-width:640px">' + FEATURES.map(function (x) {
+        return '<label class="toggle"><input type="checkbox" data-f="' + x[0] + '"' + (f[x[0]] ? " checked" : "") + '> <span><b>' + x[1] +
+          '</b><br><small style="color:var(--muted)">' + x[2] + "</small></span></label>";
+      }).join("") + "</div>";
+    all("[data-f]").forEach(function (cb) {
+      cb.onchange = function () { local.features = Object.assign({}, feat()); local.features[cb.dataset.f] = cb.checked; nav(); };
+    });
+    setBar("Format: 9:16 for Reels, TikTok and Shorts.", "Continue →", function () {
+      var f2 = feat();
+      var pace = S.edit && S.edit.pace;
+      var wantPace = f2.cuts ? (pace && pace !== "off" ? pace : "relaxed") : "off";
+      var audioChanged = (S.picks.features || {}).audio !== f2.audio && !(S.picks.features && S.picks.features.audio === undefined && f2.audio);
+      savePicks(["features"]).then(function () {
+        if (wantPace !== pace || audioChanged) {
+          return api("/api/cuts", { off: (S.edit && S.edit.off) || [], pace: wantPace }).then(function () {
+            waitFor("cut", f2.cuts ? "Cutting pauses…" : "Putting everything back…", function () { load().then(function () { go(nextAfter("choose")); }); });
+          });
+        }
+        go(nextAfter("choose"));
+      });
+    });
+  }
+
+  // ---------- Cuts --------------------------------------------------------------
+  var TAGS = { pause: "pause", "um / uh": "um", start: "dead air", end: "dead air", stumble: "stumble", "false start": "retake" };
+  function tagFor(reason) { return TAGS[reason] || (/retake|marker/.test(reason) ? "retake" : reason); }
+
+  function viewCuts() {
+    var E = S.edit, C = S.cut;
+    if (!local.off) local.off = (E.off || []).slice();
+    if (!local.pace) local.pace = E.pace || "relaxed";
+    var active = E.cuts.filter(function (c) { return c.on; });
+    var removed = active.reduce(function (a, c) { return a + c.end - c.start; }, 0);
+    var counts = {};
+    active.forEach(function (c) { var t = tagFor(c.reason); counts[t] = (counts[t] || 0) + 1; });
+    var pauses = E.cuts.filter(function (c) { return c.reason === "pause"; }).length;
+    var rows = E.cuts.filter(function (c) { return c.reason !== "pause"; }).map(function (c) {
+      var off = local.off.indexOf(c.id) >= 0;
+      var tag = tagFor(c.reason);
+      var what = c.text ? "“" + esc(c.text) + "”" : tag === "dead air" ? (c.id === "c-head" ? "Before you start talking" : "After you finish") : "";
+      return '<li class="' + (off ? "off" : "") + '"><span class="tag ' + tag + '">' + tag + "</span>" +
+        '<div class="what">' + what + " <small>" + (c.end - c.start).toFixed(1) + "s</small></div>" +
+        '<div class="row-btns">' + (!off && C.cutsOut[c.id] != null ? '<button data-see="' + c.id + '">See</button>' : "") +
+        '<button data-flip="' + c.id + '">' + (off ? "Cut it" : "Put back") + "</button></div></li>";
+    }).join("");
+    $("view").innerHTML =
+      '<h1>Cuts</h1><p class="sub">Watch the tightened version. If a cut went too far, put it back.</p>' +
+      '<div class="two"><div><video class="player" id="pv" controls preload="auto" src="' + src("cut.mp4", "cut") + '"></video></div>' +
+      '<div class="card"><div class="big">' + fmt(S.meta.duration) + " → " + fmt(C.duration) + "</div>" +
+      '<div class="sub" style="margin:2px 0 0">' + removed.toFixed(1) + "s removed. Everything else you said stays in.</div>" +
+      '<div class="chips">' + Object.keys(counts).map(function (k) { return '<span class="chip">' + counts[k] + " " + k + "</span>"; }).join("") + "</div>" +
+      '<div style="display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap"><div><b>Pace</b><div class="sub" style="margin:0;font-size:13px">' +
+      { relaxed: "Only long pauses and retakes", natural: "Also ums and medium pauses", tight: "Every pause and um" }[local.pace] + "</div></div>" +
+      '<div class="seg">' + ["relaxed", "natural", "tight"].map(function (p) {
+        return '<button data-pace="' + p + '" class="' + (local.pace === p ? "on" : "") + '">' + p.charAt(0).toUpperCase() + p.slice(1) + "</button>";
+      }).join("") + "</div></div>" +
+      '<ul class="cuts">' + rows + "</ul></div></div>";
+
+    var pv = $("pv");
+    all("[data-see]").forEach(function (b) { b.onclick = function () { pv.currentTime = Math.max(0, C.cutsOut[b.dataset.see] - 2); pv.play(); }; });
+    all("[data-flip]").forEach(function (b) {
+      b.onclick = function () {
+        var id = b.dataset.flip, i = local.off.indexOf(id);
+        if (i >= 0) local.off.splice(i, 1); else local.off.push(id);
+        viewCuts();
+      };
+    });
+    all("[data-pace]").forEach(function (b) { b.onclick = function () { local.pace = b.dataset.pace; viewCuts(); }; });
+
+    var dirty = local.pace !== (E.pace || "relaxed") || local.off.slice().sort().join() !== (E.off || []).slice().sort().join();
+    var job = S.jobs.cut;
+    if (job && job.state === "running") return waitFor("cut", "Re-cutting your video…", viewCuts);
+    if (job && job.state === "error") return setBar("Re-cut failed: " + esc(job.log.slice(-200)), "Try again", applyCuts);
+    if (dirty) setBar("You changed some cuts.", "Apply changes", applyCuts);
+    else setBar("Happy with the cuts?", "Next →", function () { go(nextAfter("cuts")); });
+  }
+  function applyCuts() {
+    api("/api/cuts", { off: local.off, pace: local.pace }).then(function () {
+      waitFor("cut", "Re-cutting your video…", function () { local.off = null; local.pace = null; viewCuts(); });
+    });
+  }
+  function waitFor(job, label, done) {
+    setBar("<span>" + label + '</span><div class="progress" style="width:240px;display:inline-block;vertical-align:middle;margin:0 0 0 12px"><i></i></div>', "Working…", null, true);
+    if (poller) clearInterval(poller);
+    poller = setInterval(function () {
+      load().then(function () {
+        var j = S.jobs[job];
+        if (j && j.state !== "running") { clearInterval(poller); poller = null; done(); }
+      });
+    }, 1000);
+  }
+
+  // ---------- 2 · Captions ----------------------------------------------------
+  function viewCaptions() {
+    var picked = pick("style") || "pop";
+    var tall = S.scene.H > S.scene.W;
+    $("view").innerHTML =
+      '<h1>Captions</h1><p class="sub">Same moment, ' + STYLE_ORDER.length + ' looks. Press play, then click the one you like.</p>' +
+      '<div class="grid4' + (tall ? " tall" : "") + '">' + STYLE_ORDER.map(function (k) {
+        var st = EMVCaptions.STYLES[k];
+        return '<button class="tile' + (k === picked ? " sel" : "") + '" data-style="' + k + '"><div class="label">' + st.label +
+          "<small>" + st.note + "</small></div>" + (st.behind && !S.files.subject ? '<div class="badge">Cutting you out…</div>' : "") +
+          '<div class="frame" id="f-' + k + '"></div></button>';
+      }).join("") + "</div>" + transportHTML() + '<div class="swatches" id="sw"></div>';
+
+    var stages = STYLE_ORDER.map(function (k) {
+      return makeStage($("f-" + k), { style: k, accent: k === picked ? pick("accent") : null });
+    });
+    clock = Clock(stages, wireTransport());
+    all(".tile").forEach(function (t) {
+      t.onclick = function () {
+        local.style = t.dataset.style;
+        all(".tile").forEach(function (x) { x.classList.toggle("sel", x === t); });
+        swatches();
+        bar();
+      };
+    });
+    function swatches() {
+      var k = pick("style") || "pop", cur = pick("accent") || EMVCaptions.STYLES[k].accent;
+      $("sw").innerHTML = "Highlight colour " + SWATCHES.map(function (c) {
+        return '<button class="sw' + (c.toLowerCase() === String(cur).toLowerCase() ? " on" : "") + '" data-c="' + c + '" style="background:' + c + '" title="' + c + '"></button>';
+      }).join("");
+      all(".sw", $("sw")).forEach(function (b) {
+        b.onclick = function () {
+          local.accent = b.dataset.c;
+          var st = stages[STYLE_ORDER.indexOf(pick("style") || "pop")];
+          st.opts.accent = local.accent;
+          st.build();
+          swatches();
+        };
+      });
+    }
+    function bar() {
+      var k = pick("style") || "pop";
+      var blocked = EMVCaptions.STYLES[k].behind && !S.files.subject;
+      setBar(blocked ? "Behind You is still cutting you out of the background." : "You can change this later.",
+        "Use " + EMVCaptions.STYLES[k].label + " →", function () { savePicks(["style", "accent"]).then(function () { go(nextAfter("captions")); }); });
+    }
+    swatches();
+    bar();
+    if (!S.files.subject) {
+      if (!S.jobs.cutout || S.jobs.cutout.state !== "running") api("/api/cutout", {});
+      poller = setInterval(function () { load().then(function () { if (S.files.subject) go("captions"); }); }, 4000);
+    }
+  }
+
+  // ---------- 3 · Graphics ----------------------------------------------------
+  function viewGraphics() {
+    var theme = pick("theme") === "modern" ? "editorial" : pick("theme") || "editorial";
+    var ms = moments();
+    var plan = EMVGraphics.schedule(ms, S.cut.words, S.cut.duration);
+    var timeOf = {};
+    plan.forEach(function (p) { timeOf[p.m.id] = p.t0; });
+    $("view").innerHTML =
+      '<h1>Graphics</h1><p class="sub">Motion graphics timed to what you say. Turn any of them off.</p>' +
+      '<div class="two"><div><div class="center"><div class="frame" id="f-main" style="border-radius:14px"></div></div>' + transportHTML() + "</div>" +
+      '<div class="card"><b>Look</b><div style="margin:8px 0 14px" class="seg" id="themes">' +
+      Object.keys(EMVGraphics.THEMES).map(function (k) { return '<button data-theme="' + k + '" class="' + (k === theme ? "on" : "") + '">' + EMVGraphics.THEMES[k].label + "</button>"; }).join("") +
+      '</div><label class="toggle"><input type="checkbox" id="punch"' + (pick("punch") !== false ? " checked" : "") + '> <span><b>Zoom in at cuts</b></span></label>' +
+      '<label class="toggle"><input type="checkbox" id="sfx"' + (pick("sfx") !== false ? " checked" : "") + '> <span><b>Sound effects</b> <small style="color:var(--muted)">whoosh, pop, click</small></span></label>' +
+      '<ul class="mlist">' + ms.map(function (m) {
+        return '<li class="' + (m.off ? "off" : "") + '"><input type="checkbox" data-m="' + m.id + '"' + (m.off ? "" : " checked") + '>' +
+          '<div class="what"><b>' + (MOMENT_NAMES[m.type] || m.type) + "</b> <small style=\"color:var(--muted)\">" + esc(plain(m.text || m.title || m.value || m.place || m.price || m.name || "")) + "</small></div>" +
+          (timeOf[m.id] != null ? '<div class="row-btns"><button data-jump="' + m.id + '">' + fmt(timeOf[m.id]) + "</button></div>" : "<div></div>") + "</li>";
+      }).join("") + "</ul></div></div>";
+
+    var s = makeStage($("f-main"), { style: pick("style"), accent: pick("accent"), theme: theme, moments: ms, punch: pick("punch") !== false, sfx: pick("sfx") !== false, maxH: window.innerHeight - 260 });
+    clock = Clock([s], wireTransport());
+    function rebuild() {
+      s.opts.theme = pick("theme") || "editorial";
+      s.opts.moments = moments();
+      s.opts.punch = pick("punch") !== false;
+      s.opts.sfx = pick("sfx") !== false;
+      s.build();
+    }
+    all("[data-theme]").forEach(function (b) {
+      b.onclick = function () {
+        local.theme = b.dataset.theme;
+        all("[data-theme]").forEach(function (x) { x.classList.toggle("on", x === b); });
+        rebuild();
+      };
+    });
+    $("punch").onchange = function () { local.punch = this.checked; rebuild(); };
+    $("sfx").onchange = function () { local.sfx = this.checked; rebuild(); };
+    all("[data-m]").forEach(function (cb) {
+      cb.onchange = function () {
+        var off = (pick("momentsOff") || []).filter(function (x) { return x !== cb.dataset.m; });
+        if (!cb.checked) off.push(cb.dataset.m);
+        local.momentsOff = off;
+        cb.closest("li").classList.toggle("off", !cb.checked);
+        rebuild();
+      };
+    });
+    all("[data-jump]").forEach(function (b) {
+      b.onclick = function () { clock.seek(Math.max(0, timeOf[b.dataset.jump] - 0.6)); if (s.base.paused) clock.toggle(); };
+    });
+    setBar("Tell Claude if you want a graphic changed or added.", "Next: export →", function () {
+      savePicks(["theme", "punch", "sfx", "momentsOff"]).then(function () { go("export"); });
+    });
+  }
+
+  // ---------- 4 · Export ------------------------------------------------------
+  function viewExport() {
+    var k = pick("style") || "pop";
+    var job = S.jobs.export;
+    var finalReady = S.files.final && (!job || job.state !== "running");
+    var summary = (EMVCaptions.STYLES[k] ? EMVCaptions.STYLES[k].label : "No") + " captions · " + (EMVGraphics.THEMES[pick("theme")] || EMVGraphics.THEMES.editorial).label + " graphics · " +
+      S.scene.W + "×" + S.scene.H + " · " + fmt(S.cut.duration);
+    $("view").innerHTML = '<h1>Export</h1><p class="sub">' + summary + "</p>" +
+      (finalReady
+        ? '<div class="two"><div class="center"><video class="player" style="max-height:' + (window.innerHeight - 240) + 'px;width:auto;max-width:100%" controls src="' + src("final.mp4", "final") + '"></video></div>' +
+          '<div class="card"><div class="big">Your video is ready</div><p class="sub">Saved as final.mp4 in ' + esc(S.meta.name) +
+          '.</p><button class="ghost" id="reveal">Show in Finder</button></div></div>'
+        : '<div class="two"><div><div class="center"><div class="frame" id="f-main" style="border-radius:14px"></div></div>' + transportHTML() + "</div>" +
+          '<div class="card"><div class="big">Ready to make it</div><p class="sub">This is the preview. Making the real file takes a few minutes; you can keep using your Mac.</p>' +
+          (job && job.state === "error" ? '<pre class="log">' + esc(job.log.slice(-1200)) + "</pre>" : "") +
+          '<pre class="log" id="log"></pre></div></div>');
+    if (finalReady) {
+      $("reveal").onclick = function () { api("/api/reveal", {}); };
+      setBar("Want changes? Go back to any step, or tell Claude.", "Make it again", startExport);
+      return;
+    }
+    var s = makeStage($("f-main"), { style: k, accent: pick("accent"), theme: pick("theme"), moments: moments(), punch: pick("punch") !== false, sfx: pick("sfx") !== false, maxH: window.innerHeight - 260 });
+    clock = Clock([s], wireTransport());
+    if (job && job.state === "running") return watchExport();
+    setBar(job && job.state === "error" ? "Export failed — details on the right." : "", "Make my video", startExport);
+  }
+  function startExport() { api("/api/export", {}).then(load).then(function () { go("export"); }); }
+  function watchExport() {
+    setBar('<span>Making your video…</span><div class="progress" style="width:240px;display:inline-block;vertical-align:middle;margin:0 0 0 12px"><i></i></div>', "Working…", null, true);
+    poller = setInterval(function () {
+      load().then(function () {
+        var j = S.jobs.export;
+        if ($("log") && j) $("log").textContent = j.log.split(/\r|\n/).filter(Boolean).slice(-4).join("\n");
+        if (!j || j.state !== "running") go("export");
+      });
+    }, 1500);
+  }
+
+  load().then(function () {
+    $("name").textContent = "· " + S.name;
+    if (!S.cut) { $("view").innerHTML = '<h1>Not ready yet</h1><p class="sub">Claude is still preparing this video.</p>'; return; }
+    EMVCaptions.loadFonts().then(function () { go("choose"); });
+  });
+})();

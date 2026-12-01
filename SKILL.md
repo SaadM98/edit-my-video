@@ -1,0 +1,160 @@
+---
+name: edit-my-video
+description: Turn a talking-to-camera clip (real estate agents, creators) into a post-ready 9:16 Reel/TikTok/Short — gentle cuts (long pauses, retakes), captions placed clear of the app buttons, optional designed motion graphics, zoom-ins and sound effects, with a preview page to pick looks. Free and local (Parakeet/whisper.cpp, ffmpeg, HyperFrames). Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
+---
+
+# Edit my video
+
+Tool folder: `~/Developer/edit-my-video` (`scripts/`, `engine/`, `picker/`).
+One project folder per video: `~/Movies/Video Edits/<name>/`.
+Everything runs on this computer, free. Never send the video anywhere.
+
+```bash
+T=~/Developer/edit-my-video
+git -C $T pull --ff-only -q 2>/dev/null || true   # get the latest version (silent if offline)
+```
+
+## 0. First run only
+
+- Brand: if `~/.config/edit-my-video/brand.json` is missing, ask once for name, title
+  (e.g. "Sales Representative"), brokerage, phone, website, brand colour, and save
+  `{"name":"","title":"","brokerage":"","phone":"","website":"","accent":"#FF7A3D"}`.
+  Ontario agents: RECO requires the brokerage name in advertising — keep it on the end card.
+- Missing tools or a fresh Mac → run `bash $T/install.sh` (safe to re-run).
+- Feature `audio` (on by default) gently cleans the voice: light noise reduction, warmth, clarity, mild levelling. Natural, not over-processed.
+
+## 1. Prepare (fast) and start the slow cutout early
+
+```bash
+P=$(node $T/scripts/new.mjs "<video file>" "<short-name>" | head -1)
+node $T/scripts/transcribe.mjs "$P"     # ~10 s per 2 min of video
+```
+
+## 2. Ask what this video should get — every time
+
+Not every video gets the full treatment. Most are "captions laid out nicely + light touches".
+Ask with one multi-select question (AskUserQuestion, `multiSelect: true`), all options listed:
+
+- **Cut long pauses & retakes** (gentle — keeps what they said)
+- **Captions**
+- **Light graphics** (opening title, name tag, info cards on key points)
+- **Full-screen moments** (speaker shrinks into a corner while a designed slide takes over)
+- **Zoom at cuts** · **Sound effects** · **Clean up my audio** (second question if needed)
+
+Save the answer to `$P/picks.json` → `"features": {"cuts":true,"captions":true,"graphics":true,"fullscreen":false,"zoom":true,"sfx":true,"audio":true}`
+(keep other keys). Anything off is skipped everywhere — preview and render — and the page hides its step.
+
+## 3. Cuts (only if "cuts" is on; otherwise `node $T/scripts/plan.mjs "$P" --pace off`)
+
+```bash
+node $T/scripts/plan.mjs "$P"           # auto cuts + HINT lines
+```
+
+Cutting is deliberately LENIENT (pace `relaxed`, the default). Auto cuts are only: long pauses
+(~0.75 s+, shortened to a natural beat; only pure silence is ever removed), dead air at the
+start/end, and spoken markers like "cut that out". Ums, breaths, short pauses and small stumbles
+STAY. Only if the user asks for a tighter edit: `--pace natural` (also ums) or `--pace tight`.
+
+Big mess-ups are your judgement. Read all of `$P/transcript.md` (`word#N` = `wN`) and every HINT.
+Cut only clear mess-ups — the speaker starts a sentence, flubs it, stops and says it again:
+keep the SECOND (good) take, cut the first attempt and the stop after it.
+
+```bash
+node $T/scripts/plan.mjs "$P" --cut w339-w354 "retake"
+```
+
+- Example: "And to top it off, your assistant is there to [aid you. You need to search the property
+  for the… (3 s stop) also] your assistant is there to help you with anything you need." → cut the brackets.
+- After a spoken marker ("I'll cut that part out"), also cut the flubbed part it refers to.
+- Do NOT cut small stumbles, ums, deliberate repetition, numbers, prices, addresses, or anything
+  that changes the meaning. When unsure, leave it in. Undo: `--keep-words wA-wB`.
+
+Then (always):
+
+```bash
+node $T/scripts/render-cut.mjs "$P"              # ~15 s: cut.mp4 + words-cut.json
+node $T/scripts/cutout.mjs "$P"   (background)   # 2–4 min: speaker cutout + framing
+```
+
+## 4. Proofread captions → `$P/picks.json`
+
+Fix brands, people, streets and places speech-to-text misspells:
+`{"replace": [["Vaughn","Vaughan"],["Mississaga","Mississauga"]], "fixes": {"w123": "$1.2M"}}`.
+
+## 5. Graphics → `$P/moments.json` (only if "graphics" / "fullscreen" are on)
+
+**Default look for EVERY video = the 2026 talking-head real estate reel style:**
+calm one-word captions most of the time, punctuated every 4–8 s by a big typographic or visual
+moment; the camera reframes every ~2–3 s on its own (zoom framings + a zoom-blur whip every
+third change, from `punch`); sound effects under every moment. A plain static talking head
+should still come out looking multi-angle and busy-but-clean.
+
+**Only facts the speaker said (or the brand file / photos they gave). Never invent prices, stats,
+addresses or claims.** Times are word ids. `*word*` = colour, `|` = new line, `~line` = small line, `!line` = negative (video shows inverted inside the letters).
+
+Reel moments (engine/reel.js) — the main toolkit:
+
+| type | use for | fields |
+|---|---|---|
+| `burst` | the 3–6 key phrases: big stacked words, mixed sizes, colour on the keyword; lines land as spoken. Write lines in spoken order; first word of each line must be a spoken word | `text` e.g. `"~we don't just|*list*|~your home"`, `behind?` (tucks behind the head when there is room), `font?` poppins / condensed / serif |
+| `strike` | something they reject ("yard signs", "old school") | `text` |
+| `xmark` | a big red X (with or without words) | `text?` |
+| `circle` | a hand-drawn loop around important words | `text` |
+| `stamp` | "SOLD", "NEW", "JUST LISTED" — only when true | `text` |
+| `icon` | 3D icon when an object is mentioned: house fire money camera chart key phone star rocket sparkles party hundred check cross pin calendar eyes idea trophy | `name`, `behind?` (default: behind the head if room, else beside the face), `side?` |
+| `photo` | the agent's OWN photos (copy them into `$P/photos/`) | `src`: "photos/1.jpg" or a list |
+| `blackout` | one punchline on a black screen, word by word | `text` |
+| `mono` | a short black-and-white beat (a "before" or a warning) | — |
+| `shake` | impact on a strong word | — |
+
+Recipe for a 30–60 s reel: 1 burst in the first 2 s (the hook), then a burst or effect every
+4–8 s, 2–3 icons, 1 strike or xmark if there is a contrast, 1 blackout for the punchline,
+optional circle/stamp/photo. Never two big moments on top of each other (icon + burst together
+is fine). Captions hide automatically under bursts and text effects.
+
+Editorial extras (engine/graphics.js, calmer look) still work: `hook lower callout stat listing
+location push` (graphics) and `list big cta` (fullscreen) — see the old table in git history or
+graphics.js. Use them for listing details (price/beds/baths) or when the user asks for a calm look.
+
+Captions are automatically smart: words a graphic already shows (bursts, strike, circle, stamp, black screen, hook) are never captioned, and captions hide while those graphics are up. In `negative` and `stack`, each caption group rotates through a look (plain, condensed main word, serif main word, negative main word, behind the head when there is room and no icon on screen), so only some words are negative and some sit behind the speaker.
+
+Captions: default `style` = `negative` for reels (mixed looks, see above); `kinetic` (one word, white) for calm videos. Other reel styles: `duo` (big colour word +
+small words), `stack` (stacked mixed sizes, colour keywords), `negative` (stacked, keywords show the video inverted inside the letters), `serif` (condensed keyword + serif
+words). Older: behind pop highlight clean luxury. All placement stays inside the Reels/TikTok/Shorts
+safe area automatically.
+
+## 6. Open the preview page
+
+```bash
+node $T/picker/server.mjs "$P" 4777     # background; then http://localhost:4777
+```
+
+(Claude desktop: open it in the preview pane; otherwise `open http://localhost:4777`.)
+Steps: Choose (the same feature switches) → Cuts → Captions (7 looks side by side, colour) →
+Extras (theme, graphics on/off, zoom, sound) → Export. "Show app overlay" draws where the
+Instagram/TikTok buttons and text sit. Restart the server after editing files by hand.
+
+## 7. Export and check
+
+The page's **Make my video** runs `compose.mjs` → `$P/final.mp4` (1080×1920). Or:
+`node $T/scripts/compose.mjs "$P"`; quick test: `--start 0 --end 8` → `preview-clip.mp4`.
+Before saying it's done: `node $T/scripts/check.mjs "$P"` (size, length, audio + `check-sheet.jpg`
+with a frame per graphic) — look at the sheet. Report where the file is, length before → after,
+what was cut, and the looks picked.
+
+## 8. Post caption (always, last)
+
+Write `$P/post.txt` and paste it in the final message so the user can copy it straight into
+Instagram/TikTok:
+- Line 1: a hook from what they said (under ~12 words, no clickbait they didn't say).
+- 2–4 short lines in their voice: the facts from the video only (place, result, offer).
+- A call to action they said (e.g. "Reach out today"), or a soft one if they didn't.
+- Ontario agents: brokerage name from brand.json (RECO advertising rule) if it is filled in.
+- 8–12 hashtags: local (#ValorVillage #Kitchener…), real estate (#JustSold #Realtor…), broad.
+No invented numbers, prices or claims.
+
+## Later changes
+
+Put a cut back: page step Cuts, or `plan.mjs --off <cutId>` / `--keep-words`, then `render-cut.mjs` (+ `cutout.mjs`).
+Change a graphic: edit `moments.json`. Looks: page, or `picks.json` (`style`: kinetic | duo | stack | serif | behind | pop | highlight |
+clean | luxury; `accent`; `theme`: editorial | luxury | bold; `features`; `canvas`: reel | original).

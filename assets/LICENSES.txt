@@ -1,0 +1,4 @@
+Fonts: SIL Open Font License 1.1 (Montserrat, Anton, Inter, Playfair Display, Barlow, Barlow Condensed, IBM Plex Mono, Bodoni Moda) via @fontsource.
+GSAP 3.15.1: GreenSock standard no-charge license (free incl. commercial use).
+Icons: Microsoft Fluent Emoji 3D (MIT licence), github.com/microsoft/fluentui-emoji.
+Poppins: SIL OFL 1.1 via @fontsource.

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Edit my video</title>
+<script src="/assets/vendor/gsap.min.js"></script>
+<script src="/engine/captions.js"></script>
+<script src="/engine/graphics.js"></script>
+<script src="/engine/reel.js"></script>
+<script src="/engine/scene.js"></script>
+<style>
+:root {
+  --bg: #0d0e11; --panel: #16181d; --panel2: #1d2027; --line: #2a2e36;
+  --text: #eef0f3; --muted: #9aa1ad; --go: #ff7a3d; --go-ink: #1a0d05; --ok: #4ade80;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 Inter, system-ui, sans-serif; }
+button { font: inherit; color: inherit; cursor: pointer; }
+header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+.brand { font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+.brand span { color: var(--muted); font-weight: 500; }
+nav { display: flex; gap: 6px; flex-wrap: wrap; }
+nav button { background: none; border: 1px solid transparent; border-radius: 999px; padding: 6px 14px; color: var(--muted); font-weight: 600; font-size: 13px; }
+nav button.on { color: var(--text); border-color: var(--line); background: var(--panel); }
+nav button.done::before { content: "✓ "; color: var(--ok); }
+main { padding: 22px 24px 120px; max-width: 1280px; margin: 0 auto; }
+h1 { font-size: 22px; letter-spacing: -0.02em; margin: 0 0 4px; }
+.sub { color: var(--muted); margin: 0 0 18px; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 14px 24px; background: rgba(13,14,17,.92); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+.bar .note { color: var(--muted); margin-right: auto; font-size: 14px; }
+.primary { background: var(--go); color: var(--go-ink); border: 0; border-radius: 10px; padding: 11px 20px; font-weight: 700; }
+.primary[disabled] { opacity: .5; cursor: progress; }
+.ghost { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 9px 14px; font-weight: 600; }
+.two { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
+@media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+video.player { width: 100%; border-radius: 12px; background: #000; display: block; }
+.big { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 14px; }
+.chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--muted); }
+.seg { display: inline-flex; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; }
+.seg button { background: none; border: 0; border-radius: 7px; padding: 6px 12px; font-weight: 600; font-size: 13px; color: var(--muted); }
+.seg button.on { background: var(--text); color: #111; }
+.cuts { list-style: none; margin: 12px 0 0; padding: 0; max-height: 52vh; overflow: auto; }
+.cuts li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--line); }
+.cuts li.off .what { text-decoration: line-through; color: var(--muted); }
+.tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 3px 7px; border-radius: 6px; background: #2b2f38; color: #cfd5de; white-space: nowrap; }
+.tag.retake, .tag.stumble, .tag.false { background: #3a2a1f; color: #ffb48a; }
+.what { font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.what small { color: var(--muted); }
+.row-btns { display: flex; gap: 6px; }
+.row-btns button { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 4px 9px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.grid4 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid4.tall { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.grid4.tall .tile .label { font-size: 12px; left: 6px; top: 6px; padding: 4px 8px; }
+.grid4.tall .tile .label small { display: none; }
+.center { display: flex; justify-content: center; }
+.mlist { list-style: none; margin: 6px 0 0; padding: 0; }
+.mlist li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 9px 2px; border-top: 1px solid var(--line); font-size: 14px; }
+.mlist li.off .what { color: var(--muted); text-decoration: line-through; }
+.mlist input { width: 17px; height: 17px; accent-color: var(--go); }
+.ovl { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.ovl input { accent-color: var(--go); }
+.app-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 50; }
+.app-overlay div { position: absolute; background: rgba(255, 60, 60, .28); outline: 2px dashed rgba(255, 90, 90, .9); outline-offset: -2px;
+  color: #fff; font: 600 30px/1.2 Inter, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; text-align: center; }
+.tile { position: relative; border-radius: 14px; overflow: hidden; border: 2px solid transparent; background: #000; cursor: pointer; padding: 0; text-align: left; }
+.tile.sel { border-color: var(--go); box-shadow: 0 0 0 4px rgba(255,122,61,.18); }
+.tile .label { position: absolute; left: 10px; top: 10px; background: rgba(0,0,0,.62); backdrop-filter: blur(6px); border-radius: 9px; padding: 5px 10px; font-size: 13px; font-weight: 700; z-index: 3; }
+.tile .label small { display: block; font-weight: 500; color: #c9ced6; font-size: 11px; }
+.tile .badge { position: absolute; right: 10px; top: 10px; background: rgba(0,0,0,.62); border-radius: 9px; padding: 5px 10px; font-size: 11px; color: #ffd2b8; z-index: 3; }
+.tile.sel .label::after { content: "✓ Picked"; display: inline-block; margin-left: 8px; color: var(--go); font-size: 11px; }
+.frame { position: relative; overflow: hidden; }
+.stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; background: #000; }
+.stage .speaker { position: absolute; inset: 0; overflow: hidden; }
+.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.stage .layer { position: absolute; inset: 0; pointer-events: none; }
+.transport { display: flex; align-items: center; gap: 12px; margin: 16px 0 6px; }
+.transport input[type=range] { flex: 1; accent-color: var(--go); }
+.time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; min-width: 92px; text-align: right; }
+.round { width: 42px; height: 42px; border-radius: 50%; border: 0; background: var(--text); color: #111; font-size: 15px; font-weight: 800; }
+.swatches { display: flex; gap: 8px; align-items: center; margin-top: 10px; color: var(--muted); font-size: 13px; }
+.sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--line); }
+.sw.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--bg) inset; }
+.toggle { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+.toggle input { width: 18px; height: 18px; accent-color: var(--go); }
+.progress { height: 6px; background: var(--panel2); border-radius: 99px; overflow: hidden; margin: 12px 0; }
+.progress i { display: block; height: 100%; width: 40%; background: var(--go); animation: slide 1.2s ease-in-out infinite; border-radius: 99px; }
+@keyframes slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+pre.log { white-space: pre-wrap; color: var(--muted); font-size: 12px; max-height: 160px; overflow: auto; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Edit my video <span id="name"></span></div>
+  <nav id="steps"></nav>
+</header>
+<main id="view"></main>
+<div class="bar" id="bar"></div>
+<script src="/app.js"></script>
+</body>
+</html>
