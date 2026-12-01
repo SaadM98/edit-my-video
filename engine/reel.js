@@ -53,7 +53,7 @@
   }
 
   /** Where the auto camera changes framing: natural pauses, every ~2.2 s or more. */
-  function frames(words, duration, joins, clipJoins) {
+  function frames(words, duration, joins, clipJoins, ramps) {
     var c = (joins || []).slice().concat(clipJoins || []);
     words.forEach(function (w, i) {
       var p = words[i - 1];
@@ -62,6 +62,7 @@
     c.sort(function (a, b) { return a - b; });
     var out = [], last = 0;
     var forced = clipJoins || [];
+    c = c.filter(function (t) { return !(ramps || []).some(function (r) { return t > r.start - 0.3 && t < r.end + 0.1; }); }); // no camera changes mid-ramp
     c.forEach(function (t) {
       var isClip = forced.indexOf(t) >= 0;
       if (isClip && out.length && t - out[out.length - 1] < 0.8) out.pop(); // clip join wins over a nearby change
@@ -73,7 +74,12 @@
   /** Sound cues (pure; compose.mjs calls this in Node). */
   function cues(o) {
     var list = [];
-    if (o.punch) frames(o.words, o.duration, o.joins, o.clipJoins).forEach(function (t, i) { if (i % 3 === 2 || (o.clipJoins || []).indexOf(t) >= 0) list.push({ t: t - 0.12, name: "whoosh-short", vol: 0.28 }); });
+    if (o.punch) frames(o.words, o.duration, o.joins, o.clipJoins, o.ramps).forEach(function (t, i) { if (i % 3 === 2 || (o.clipJoins || []).indexOf(t) >= 0) list.push({ t: t - 0.12, name: "whoosh-short", vol: 0.28 }); });
+    // Speed ramps: a long whoosh as it takes off, a thump as it lands.
+    (o.ramps || []).forEach(function (r) {
+      list.push({ t: Math.max(0, r.start - 0.1), name: "whoosh-cinematic", vol: 0.42 });
+      list.push({ t: Math.max(0, r.end - 0.05), name: "impact-bass-1", vol: 0.34 });
+    });
     var SND = { burst: ["whoosh-short", 0.3], strike: ["click", 0.3], xmark: ["click", 0.35], circle: ["click-soft", 0.35],
       stamp: ["impact-bass-1", 0.4], icon: ["pop", 0.35], photo: ["whoosh-short", 0.3], blackout: ["impact-bass-2", 0.45], shake: ["impact-bass-1", 0.35] };
     schedule(o.moments, o.words, o.duration).forEach(function (s) {
@@ -114,7 +120,7 @@
     if (o.punch) {
       var FR = [{ s: 1, x: 0 }, { s: 1.16, x: -2.5 }, { s: 1.07, x: 2 }, { s: 1.26, x: 0 }, { s: 1.1, x: -1.5 }];
       E.speaker.style.transformOrigin = "50% " + Math.round(Math.min(45, Math.max(25, (headY / H) * 100 + 8))) + "%";
-      frames(o.words, D, o.joins, o.clipJoins).forEach(function (t, i) {
+      frames(o.words, D, o.joins, o.clipJoins, o.ramps).forEach(function (t, i) {
         var f = FR[(i + 1) % FR.length];
         tl.set(E.speaker, { scale: f.s, xPercent: f.x }, t);
         var inPush = pushes.some(function (p) { return t > p[0] - 0.3 && t < p[1] + 0.3; });
@@ -124,6 +130,9 @@
         }
       });
     }
+
+    // A speed ramp lands with a little impact.
+    (o.ramps || []).forEach(function (r) { if (r.end < D - 0.4) shake(r.end - 0.02, 0.32, 16 * u); });
 
     function show(n, t0, t1) { tl.set(n, { visibility: "visible" }, t0 - 0.02); tl.set(n, { visibility: "hidden" }, t1); }
     function hideCaps(t0, t1) {

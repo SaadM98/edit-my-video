@@ -141,14 +141,15 @@ export function findSfxDir() {
 }
 
 /** The parts of an edit someone can switch on or off. Most videos: captions + light touches. */
-export const FEATURE_DEFAULTS = { cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true };
+export const FEATURE_DEFAULTS = { cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true, ramps: true };
 const FULLSCREEN = new Set(["list", "big", "cta"]);
 
 /** Everything both the picker and the render need to build the same scene. */
 export function sceneSetup(P) {
   const cut = readJSON(P.f("words-cut.json"), null);
+  const hasSubject = fs.existsSync(P.f("subject.webm"));
   const picks = {
-    canvas: "reel", style: "negative", accent: null, theme: "editorial", gfxAccent: null,
+    canvas: "reel", style: hasSubject ? "scene" : "negative", accent: null, theme: "editorial", gfxAccent: null,
     punch: true, sfx: true, fixes: {}, replace: [], momentsOff: [],
     ...readJSON(P.f("picks.json"), {}),
   };
@@ -179,3 +180,58 @@ export const fmtTime = (t) => {
   const m = Math.floor(t / 60);
   return `${m}:${(t - m * 60).toFixed(1).padStart(4, "0")}`;
 };
+
+// ---- speed ramps -------------------------------------------------------------------------------
+/** Speed over a ramp, x = 0..1 through it: eases up from normal to `peak`, cruises, eases back down. */
+const smooth = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
+const speedAt = (x, peak) => (x < 0.5 ? 1 + (peak - 1) * smooth(0.02, 0.28, x) : 1 + (peak - 1) * (1 - smooth(0.74, 1, x)));
+
+/** For a span of `len` seconds: where each input time lands on the output, for a given peak speed. */
+function rampTable(len, peak, fps) {
+  const steps = Math.max(24, Math.ceil(len * 6));
+  const table = [{ u: 0, o: 0 }];
+  let o = 0;
+  for (let i = 1; i <= steps; i++) {
+    o += (len / steps) / speedAt((i - 0.5) / steps, peak);
+    table.push({ u: (len * i) / steps, o });
+  }
+  const outLen = Math.max(1 / fps, Math.round(o * fps) / fps); // whole frames
+  const k = outLen / o;
+  return { table: table.map((p) => ({ u: p.u, o: p.o * k })), outLen };
+}
+
+/** Pick the peak speed so the span ends up about `target` seconds long. */
+export function solveRamp(len, target, fps = 30) {
+  let lo = 1.05, hi = 14;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    const out = rampTable(len, mid, fps).outLen;
+    if (out > target) lo = mid; else hi = mid;
+  }
+  const peak = (lo + hi) / 2;
+  return { peak: +peak.toFixed(2), ...rampTable(len, peak, fps) };
+}
+
+/** ffmpeg setpts expression (input seconds T -> output PTS) for a ramp table. */
+export function rampSetpts(full) {
+  // ffmpeg's expression parser chokes on very deep nesting: keep only the points a straight line can't replace.
+  const keep = new Set([0, full.length - 1]);
+  const rec = (a, b) => {
+    let worst = 0, wi = -1;
+    for (let i = a + 1; i < b; i++) {
+      const u = (full[i].u - full[a].u) / (full[b].u - full[a].u);
+      const d = Math.abs(full[a].o + (full[b].o - full[a].o) * u - full[i].o);
+      if (d > worst) { worst = d; wi = i; }
+    }
+    if (worst > 0.004 && wi > 0) { keep.add(wi); rec(a, wi); rec(wi, b); }
+  };
+  rec(0, full.length - 1);
+  const table = [...keep].sort((x, y) => x - y).map((i) => full[i]);
+  const f = (v) => +v.toFixed(4);
+  let e = String(f(table[table.length - 1].o));
+  for (let i = table.length - 1; i > 0; i--) {
+    const a = table[i - 1], b = table[i];
+    e = `if(lt(T,${f(b.u)}),${f(a.o)}+(${f((b.o - a.o) / (b.u - a.u))})*(T-${f(a.u)}),${e})`;
+  }
+  return `(${e})/TB`;
+}

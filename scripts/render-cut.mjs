@@ -3,7 +3,7 @@
 // words-cut.json (caption words on the new timeline + where the cuts land).
 //   node render-cut.mjs <project>
 import fs from "node:fs";
-import { MAX_SECONDS, probe, project, readJSON, run, writeJSON } from "./lib.mjs";
+import { MAX_SECONDS, probe, project, readJSON, rampSetpts, run, solveRamp, writeJSON } from "./lib.mjs";
 
 const P = project(process.argv[2]);
 const T = readJSON(P.f("words.json"), null);
@@ -23,10 +23,26 @@ for (const c of active) {
   t = Math.max(t, c.end);
 }
 if (t < info.duration) keeps.push([t, info.duration]);
-const segs = keeps
+const normal = keeps
   .map(([a, b]) => [snap(a), Math.min(snap(b), Math.floor(info.duration * fps) / fps)])
   .filter(([a, b]) => b - a >= 3 / fps);
-if (!segs.length) throw new Error("Nothing left after cuts.");
+if (!normal.length) throw new Error("Nothing left after cuts.");
+// Speed ramps (silent footage that fast-forwards and eases back): split the kept pieces at the ramp edges.
+const feats = readJSON(P.f("picks.json"), {}).features || {};
+const ramps = feats.ramps === false ? [] : (edit.ramps || []).filter((r) => r.on).map((r) => ({ ...r, start: snap(r.start), end: snap(r.end) }));
+const segs = [];
+for (const [a, b] of normal) {
+  let t0 = a;
+  for (const r of ramps.filter((x) => x.end > a && x.start < b).sort((x, y) => x.start - y.start)) {
+    const ra = Math.max(t0, r.start, a), rb = Math.min(b, r.end);
+    if (rb - ra < 1) continue;
+    if (ra - t0 >= 3 / fps) segs.push({ a: t0, b: ra });
+    const solved = solveRamp(rb - ra, Math.max(1.5, Math.min(rb - ra, r.outLen * ((rb - ra) / (r.end - r.start)))), fps);
+    segs.push({ a: ra, b: rb, ramp: { id: r.id, peak: solved.peak, ...solved } });
+    t0 = rb;
+  }
+  if (b - t0 >= 3 / fps) segs.push({ a: t0, b });
+}
 
 // Long side capped at 1920 so 4K phone clips stay fast; even sizes for x264.
 const scale = Math.min(1, 1920 / Math.max(info.width, info.height));
@@ -39,18 +55,24 @@ const parts = [
   `[0:a]aresample=48000,asplit=${n}${segs.map((_, i) => `[ai${i}]`).join("")}`,
 ];
 const F = 0.03; // 30 ms fades at every join: no clicks
-segs.forEach(([a, b], i) => {
-  const d = (b - a).toFixed(4);
+segs.forEach(({ a, b, ramp }, i) => {
+  if (ramp) {
+    // Fast-forward with a soft blend between frames (motion blur), time re-mapped along the ease curve; no sound (sfx goes on top later).
+    const frames = Math.round(ramp.outLen * fps);
+    parts.push(`[vi${i}]trim=start=${a.toFixed(4)}:end=${b.toFixed(4)},setpts=PTS-STARTPTS,` +
+      `${ramp.peak >= 2.5 ? "tmix=frames=3:weights='1 2 1'," : ""}setpts='${rampSetpts(ramp.table)}',fps=${fps},trim=end_frame=${frames},setpts=PTS-STARTPTS[v${i}]`);
+    parts.push(`anullsrc=r=48000:cl=stereo,atrim=0:${(frames / fps).toFixed(4)},asetpts=PTS-STARTPTS[a${i}]`);
+    parts.push(`[ai${i}]anullsink`);
+    return;
+  }
   parts.push(`[vi${i}]trim=start=${a.toFixed(4)}:end=${b.toFixed(4)},setpts=PTS-STARTPTS[v${i}]`);
   parts.push(`[ai${i}]atrim=start=${a.toFixed(4)}:end=${b.toFixed(4)},asetpts=PTS-STARTPTS,` +
     `afade=t=in:st=0:d=${F},afade=t=out:st=${(b - a - F).toFixed(4)}:d=${F}[a${i}]`);
-  void d;
 });
 parts.push(`${segs.map((_, i) => `[v${i}][a${i}]`).join("")}concat=n=${n}:v=1:a=1[cv][ca]`);
 // Rumble filter + loudness to social-media level (-14 LUFS).
 // Gentle "better than nothing" voice cleanup (feature "audio", on by default). Deliberately light:
 // a little noise reduction, a touch of warmth + clarity, soft de-ess, mild compression.
-const feats = readJSON(P.f("picks.json"), {}).features || {};
 const clean = feats.audio === false ? "" :
   "afftdn=nr=8:nf=-42:tn=1," +                                  // light noise reduction, tracks the room
   "equalizer=f=120:t=q:w=1:g=1.5,equalizer=f=350:t=q:w=1.2:g=-1.5," + // warmth, less boxy phone sound
@@ -69,18 +91,22 @@ fs.renameSync(partial, out);
 
 // Caption words on the new timeline; filler/cut words dropped.
 let offset = 0;
-const segMap = segs.map(([a, b]) => { const m = { a, b, out: offset }; offset += b - a; return m; });
+const segMap = segs.map(({ a, b, ramp }) => { const len = ramp ? Math.round(ramp.outLen * fps) / fps : b - a; const m = { a, b, out: offset, len, ramp: Boolean(ramp) }; offset += len; return m; });
 const toOut = (time) => {
   const s = segMap.find((m) => time >= m.a - 1e-3 && time <= m.b + 1e-3);
-  return s ? s.out + Math.min(Math.max(time, s.a), s.b) - s.a : null;
+  if (!s) return null;
+  if (!s.ramp) return s.out + Math.min(Math.max(time, s.a), s.b) - s.a;
+  return s.out + ((Math.min(Math.max(time, s.a), s.b) - s.a) / (s.b - s.a)) * s.len; // inside a ramp: roughly proportional (only used for clip starts)
 };
 const words = [];
 for (const w of T.words) {
   if (w.filler) continue;
   const mid = (w.start + w.end) / 2;
-  if (!segMap.some((m) => mid >= m.a && mid <= m.b)) continue;
-  const s = toOut(Math.max(w.start, segMap.find((m) => mid >= m.a && mid <= m.b).a));
-  const e = toOut(Math.min(w.end, segMap.find((m) => mid >= m.a && mid <= m.b).b));
+  // A spoken word never plays inside a ramp (its end can be stretched into the quiet that follows): use the normal piece it starts in.
+  const seg = segMap.find((m) => !m.ramp && mid >= m.a && mid <= m.b) || segMap.find((m) => !m.ramp && w.start >= m.a - 0.02 && w.start < m.b);
+  if (!seg) continue;
+  const s = toOut(Math.max(w.start, seg.a));
+  const e = toOut(Math.min(w.end, seg.b));
   words.push({ id: w.id, text: w.text, start: +s.toFixed(3), end: +Math.max(e, s + 0.05).toFixed(3) });
 }
 const realDur = Number(run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).trim());
@@ -92,7 +118,8 @@ for (const c of active) {
 }
 writeJSON(P.f("words-cut.json"), {
   duration: realDur, width: W, height: H, fps,
-  joins: segMap.slice(1).map((m) => +m.out.toFixed(3)),
+  joins: segMap.slice(1).filter((m, k) => !m.ramp && !segMap[k].ramp).map((m) => +m.out.toFixed(3)),
+  ramps: segMap.filter((m) => m.ramp).map((m) => ({ start: +m.out.toFixed(3), end: +(m.out + m.len).toFixed(3) })),
   cutsOut,
   clipJoins: (P.meta.clips || []).slice(1).map((c) => toOut(c.start + 0.001)).filter((x) => x != null).map((x) => +x.toFixed(3)),
   words,

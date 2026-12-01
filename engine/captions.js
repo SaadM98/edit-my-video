@@ -44,6 +44,8 @@
   }
 
   var STYLES = {
+    // In the scene: words sit around the speaker (tucked behind their head, beside it), follow them, and grow as they come closer
+    scene: { label: "In the scene", note: "Words sit around you, tucked behind you, and move with you", maxWords: 3, maxChars: 20, accent: "#FFD60A", kinetic: "scene", behind: true },
     // Kinetic family: the 2026 reel look (one word at a time, stacked mixed sizes, colour keywords)
     kinetic: { label: "Kinetic", note: "One word at a time, clean white", maxWords: 1, maxChars: 14, accent: "#FFD60A", kinetic: "one" },
     duo: { label: "Kinetic Duo", note: "Big colour word + small words", maxWords: 3, maxChars: 22, accent: "#22D3EE", kinetic: "duo" },
@@ -135,6 +137,7 @@
       stack: { size: 0.125, y: portrait ? 0.58 : 0.76, maxW: 0.9, oneLine: true },
       serif: { size: 0.15, y: portrait ? 0.6 : 0.78, maxW: 0.9, oneLine: true },
       negative: { size: 0.17, y: portrait ? 0.58 : 0.76, maxW: 0.92, oneLine: true },
+      scene: { size: 0.19, y: 0.4, maxW: 0.9, oneLine: true },
     }[style];
 
     // Same safe area as the graphics (Reels, TikTok, Shorts): clear of the right-side buttons.
@@ -142,6 +145,11 @@
     var safeW = W - SL - SR, capW = Math.round(safeW * Math.min(1, L.maxW + 0.1));
     var groups = groupWords(o.words, style, o);
     var pendingBehind = false;
+    if (spec.kinetic === "scene") {
+      var anchors = sceneAnchors(o, W, H);
+      groups.forEach(function (g, gi) { sceneGroup(g, gi, anchors); });
+      return { groups: groups };
+    }
     if (spec.kinetic) {
       groups.forEach(function (g, gi) { kineticGroup(g, gi); });
       return { groups: groups };
@@ -214,6 +222,115 @@
       void gi;
     });
     return { groups: groups };
+
+
+    // ---- in the scene: words anchored to the speaker -------------------------------------
+    /** The speaker's box over time (8x a second, fractions of the frame) as a lookup in pixels. */
+    function sceneAnchors(opt, w, h) {
+      var tr = (opt.track || []).filter(function (p) { return p && p.cx != null; });
+      var fallbackTop = opt.headTop == null ? 0.2 : opt.headTop;
+      var fb = { cx: 0.5 * w, top: fallbackTop * h, left: 0.3 * w, right: 0.7 * w, bottom: Math.min(0.9, fallbackTop + 0.4) * h };
+      function at(t) {
+        if (!tr.length) return fb;
+        var lo = tr[0], hi = tr[tr.length - 1];
+        if (t <= lo.t) return px(lo);
+        if (t >= hi.t) return px(hi);
+        for (var i = 1; i < tr.length; i++) {
+          if (t <= tr[i].t) {
+            var a = tr[i - 1], b = tr[i];
+            if (b.t - a.t > 0.5) return px(Math.abs(t - a.t) < Math.abs(b.t - t) ? a : b);
+            var u = (t - a.t) / (b.t - a.t || 1), m = {};
+            ["cx", "top", "left", "right", "bottom"].forEach(function (k) { m[k] = a[k] + (b[k] - a[k]) * u; });
+            return px(m);
+          }
+        }
+        return px(hi);
+      }
+      function px(p) { return { cx: p.cx * w, top: p.top * h, left: p.left * w, right: p.right * w, bottom: p.bottom * h }; }
+      return { at: at, has: tr.length > 0, step: tr.length > 1 ? Math.max(0.1, tr[1].t - tr[0].t) : 0.125 };
+    }
+
+    /**
+     * One caption group, sitting IN the scene next to the speaker: tucked behind the top of the head,
+     * or beside it (partly behind the shoulder). It follows them frame by frame, so it is locked to the person,
+     * and it springs in word by word. The layer is the one behind the cut-out speaker, so they cover it.
+     */
+    function sceneGroup(g, gi, A) {
+      var palette = [accent, "#FF8A00", "#22D3EE", "#FACC15", "#FF3B30"];
+      var col = palette[gi % palette.length];
+      var items = g.words.map(function (w) {
+        var t = textFor(w, o).replace(TRAIL, "").replace(/[,.!?]+$/, "");
+        return { w: w, t: t, bare: t.toLowerCase().replace(/[^a-z0-9']/g, "") };
+      });
+      var bigIdx = 0;
+      items.forEach(function (it, i) { if (it.t.length > items[bigIdx].t.length) bigIdx = i; });
+      items.forEach(function (it, i) { it.big = i === bigIdx || EMPH.test(it.t) || !(STOP.test(it.bare) || it.t.length <= 3); });
+      var lines = [];
+      items.forEach(function (it) {
+        var last = lines[lines.length - 1];
+        if (it.big || !last || last.big) lines.push({ big: it.big, items: [it] });
+        else last.items.push(it);
+      });
+      var look = gi % 4; // 0 poppins, 1 condensed caps, 2 serif italic, 3 poppins with a colour word
+      var box = el("div", "emv-g emv-scene", layer);
+      box.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;transform-origin:50% 50%;";
+      var drift = el("div", "emv-drift", box);
+      var inner = el("div", "emv-in emv-k-scene emv-sc" + look, drift);
+      lines.forEach(function (ln) {
+        var row = el("div", "emv-kl " + (ln.big ? "emv-kbig" : "emv-ksmall"), inner);
+        ln.items.forEach(function (it, k) {
+          var sp = el("span", "emv-w", row);
+          sp.textContent = look === 1 && ln.big ? it.t.toUpperCase() : it.t;
+          if (k < ln.items.length - 1) row.appendChild(document.createTextNode(" "));
+          it.span = sp;
+          if (ln.big && (look === 3 || it === items[bigIdx]) && look !== 0) sp.style.color = col;
+        });
+        ln.row = row;
+      });
+      // How big: about twice as wide as the person, never past the safe area.
+      var p0 = A.at(g.start);
+      var tw = Math.round(Math.max(0.5 * capW, Math.min(capW, 1.9 * (p0.right - p0.left))));
+      lines.forEach(function (ln) {
+        var size = Math.round(base * (ln.big ? L.size : L.size * 0.4));
+        ln.row.style.fontSize = size + "px";
+        var guard = 0;
+        while (ln.row.offsetWidth > tw && size > base * 0.03 && guard++ < 80) { size -= 2; ln.row.style.fontSize = size + "px"; }
+      });
+      var bw = inner.offsetWidth, bh = inner.offsetHeight;
+      // Where: tucked behind the head if there is room above it, else beside it. Alternates so it never feels repeated.
+      function place(t, variant) {
+        var p = A.at(t), ph = p.bottom - p.top;
+        var headH = Math.max(0.045 * H, Math.min(0.14 * H, 0.17 * ph)), headW = headH * 0.8;
+        var x, y;
+        if (variant === "above") { x = p.cx; y = p.top + 0.1 * headH - bh / 2; }
+        else { var sgn = variant === "left" ? -1 : 1; x = p.cx + sgn * ((p.right - p.left) / 2 + bw / 2 - 0.2 * headW); y = p.top + 0.95 * headH - bh / 2; }
+        x = Math.max(SL + bw / 2, Math.min(W - SR - bw / 2, x));
+        y = Math.max(0.08 * H, Math.min(0.78 * H - bh, y));
+        return { x: Math.round(x - bw / 2), y: Math.round(y) };
+      }
+      var variant = ["above", "right", "above", "left"][gi % 4];
+      var topRoom = A.at(g.start).top - 0.1 * Math.max(0.045 * H, Math.min(0.14 * H, 0.17 * (p0.bottom - p0.top))) - bh;
+      if (variant === "above" && topRoom < 0.06 * H) variant = gi % 8 < 4 ? "right" : "left";
+      if (!A.has) variant = "above";
+      (o.ramps || []).forEach(function (r) { if (g.start < r.start && g.end > r.start - 0.05) g.end = Math.max(g.start + 0.2, r.start - 0.05); });
+      var step = A.step, t0 = Math.max(0, g.start - 0.03);
+      var first = place(g.start, variant);
+      tl.set(box, { x: first.x, y: first.y, width: bw, height: bh, visibility: "visible" }, t0);
+      for (var ts = g.start + step; ts < g.end + step; ts += step) {
+        var pp = place(Math.min(ts, g.end), variant);
+        tl.to(box, { x: pp.x, y: pp.y, duration: step, ease: "none" }, ts - step);
+      }
+      // A little depth: slight turn toward the camera when beside the head, and a slow push-in while it is up.
+      if (variant !== "above") tl.fromTo(drift, { rotationY: variant === "left" ? 10 : -10, transformPerspective: 900 }, { rotationY: variant === "left" ? 4 : -4, duration: g.end - g.start, ease: "none" }, g.start);
+      tl.fromTo(drift, { scale: 0.96 }, { scale: 1.05, duration: g.end - g.start + 0.1, ease: "none" }, g.start);
+      items.forEach(function (it) {
+        tl.fromTo(it.span, { yPercent: 55, opacity: 0, scale: it.big ? 0.65 : 1, filter: "blur(5px)" },
+          { yPercent: 0, opacity: 1, scale: 1, filter: "blur(0px)", duration: it.big ? 0.24 : 0.17, ease: it.big ? "back.out(2.4)" : "power3.out" }, Math.max(0, it.w.start - 0.03));
+      });
+      var fade = Math.min(0.12, (g.end - g.start) / 4);
+      tl.to(inner, { opacity: 0, duration: fade, ease: "power2.in" }, g.end - fade);
+      tl.set(box, { visibility: "hidden" }, g.end);
+    }
 
     // ---- kinetic family ---------------------------------------------------
     function kineticGroup(g, gi) {
@@ -355,6 +472,11 @@
       ".emv-k-negative .emv-kbig{text-shadow:none}",
       ".emv-k-serif .emv-kbig{font-family:'Anton';font-weight:400;letter-spacing:0.005em;line-height:.95}",
       ".emv-k-serif .emv-ksmall{font-family:'Playfair Display';font-weight:700;letter-spacing:-0.01em;line-height:1.05}",
+      ".emv-k-scene{gap:0;filter:drop-shadow(0 .03em .12em rgba(0,0,0,.5))}",
+      ".emv-sc0 .emv-kbig,.emv-sc3 .emv-kbig{font-family:'Poppins';font-weight:900;letter-spacing:-0.04em;line-height:.9}",
+      ".emv-sc1 .emv-kbig{font-family:'Anton';font-weight:400;letter-spacing:.01em;line-height:.95}",
+      ".emv-sc2 .emv-kbig{font-family:'Playfair Display';font-style:italic;font-weight:700;letter-spacing:-0.02em;line-height:.95}",
+      ".emv-k-scene .emv-ksmall{font-family:'Poppins';font-weight:700;letter-spacing:-0.01em;line-height:1.05}",
       ".emv-rule{width:38%;height:2px;margin-top:.5em;background:var(--emv-accent,#D6B46C);transform-origin:50% 50%}",
     ].join("\n");
   }

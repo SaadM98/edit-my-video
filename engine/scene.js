@@ -62,7 +62,7 @@
       global.EMVReel.build({
         gsap: o.gsap, tl: o.tl, W: D.W, H: D.H, duration: D.duration, words: D.words, joins: D.joins,
         moments: D.moments, punch: D.punch, hasCutout: Boolean(D.hasCutout), headTop: D.headTop, pushSpans: pushSpans,
-        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins,
+        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins, ramps: D.ramps,
         els: { frame: q("speaker-frame"), push: q("speaker-push"), speaker: q("speaker"), behind: q("behind"), front: q("gfx-front"), caps: [capLayer] },
       });
     }
@@ -80,15 +80,17 @@
     var capWords = D.words.filter(function (w) { return !covered[w.id]; });
     // Captions follow the speaker around the frame.
     if (spec && !spec.behind && D.track && D.track.length > 1) {
+      // (older 1-per-second tracks tween over a second; the 8-per-second ones over their own step)
+      var stepT = Math.max(0.1, Math.min(1, D.track[1].t - D.track[0].t));
       var mcx = D.track.map(function (p) { return p.cx; }).filter(function (v) { return v != null; }).sort()[Math.floor(D.track.length / 2)] || 0.5;
       var mtop = D.headTop || 0.25, maxX = 0.16 * D.W, maxY = 0.08 * D.H;
       D.track.forEach(function (p, i) {
         if (p.cx == null) return;
         var dx = Math.max(-maxX, Math.min(maxX, (p.cx - mcx) * D.W * 0.85));
         var dy = Math.max(-maxY, Math.min(maxY, ((p.top == null ? mtop : p.top) - mtop) * D.H * 0.6));
-        var tt = Math.max(0, p.t - 0.5);
+        var tt = Math.max(0, p.t - stepT / 2);
         if (i === 0) o.tl.set(capLayer, { left: dx, right: -dx, top: dy, bottom: -dy }, 0);
-        else o.tl.to(capLayer, { left: dx, right: -dx, top: dy, bottom: -dy, duration: 1, ease: "sine.inOut" }, tt);
+        else o.tl.to(capLayer, { left: dx, right: -dx, top: dy, bottom: -dy, duration: stepT, ease: stepT < 0.5 ? "none" : "sine.inOut" }, tt);
       });
     }
     if (spec) {
@@ -97,7 +99,7 @@
         busySpans: global.EMVReel ? global.EMVReel.schedule(D.moments, D.words, D.duration)
           .filter(function (p) { return p.m.type === "icon" || p.m.type === "photo"; }).map(function (p) { return [p.t0, p.t1]; }) : [],
         gsap: o.gsap, tl: o.tl, layer: capLayer, words: capWords, style: D.style, W: D.W, H: D.H,
-        accent: D.accent, fixes: D.fixes, replace: D.replace, headTop: D.headTop,
+        accent: D.accent, fixes: D.fixes, replace: D.replace, headTop: D.headTop, track: D.track, ramps: D.ramps,
       });
     }
   }

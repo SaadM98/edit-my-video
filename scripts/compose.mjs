@@ -66,7 +66,7 @@ const data = {
   W, H, duration: D, style: picks.style, accent: picks.accent, theme: picks.theme,
   gfxAccent: picks.gfxAccent || brand.accent || null, brand, moments, words: cut.words, joins: cut.joins,
   punch: picks.punch !== false, fixes: picks.fixes, replace: picks.replace, hasCutout: useCutout, headTop: framing.headTop,
-  iconBase: "assets/icons/", photoBase: "assets/", track: framing.track || null, clipJoins: cut.clipJoins || [],
+  iconBase: "assets/icons/", photoBase: "assets/", track: framing.track || null, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [],
 };
 
 // Sound effects, placed in sync with the graphics.
@@ -75,7 +75,7 @@ const sfxDir = picks.sfx !== false ? findSfxDir() : null;
 if (sfxDir) {
   const manifest = readJSON(path.join(sfxDir, "manifest.json"), {});
   EMVGraphics.cues({ moments, words: cut.words, duration: D })
-    .concat(EMVReel.cues({ moments, words: cut.words, duration: D, joins: cut.joins, clipJoins: cut.clipJoins || [], punch: picks.punch !== false })).forEach((c, i) => {
+    .concat(EMVReel.cues({ moments, words: cut.words, duration: D, joins: cut.joins, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [], punch: picks.punch !== false })).forEach((c, i) => {
     const meta = manifest[c.name];
     if (!meta) return;
     const dst = path.join(A, "sfx", meta.file);

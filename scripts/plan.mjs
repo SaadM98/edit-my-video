@@ -4,13 +4,15 @@
 //   node plan.mjs <project> --cut w120-w135 "why"    remove words (retakes)
 //   node plan.mjs <project> --keep-words w120-w135   undo a --cut
 //   node plan.mjs <project> --off c-w83 | --on c-w83 restore / re-apply one cut
+//   node plan.mjs <project> --ramp 3.7-21.2 [peak]   speed-ramp a stretch of the SOURCE (seconds); silent footage is ramped automatically
+//   node plan.mjs <project> --ramp-off r-clip2 | --ramp-on r-clip2   turn one ramp off / on
 //
 // Default pace is RELAXED: only long pauses, dead air at the start/end and
 // spoken "cut that out" markers are removed automatically. Ums, breaths and
 // short pauses stay, and a pause cut never removes anything with sound in it.
 // Natural/Tight also cut ums and shorter pauses. Retakes (start a sentence,
 // flub it, say it again) are listed as hints; Claude cuts the first attempt.
-import { envelope, fmtTime, project, readJSON, writeJSON } from "./lib.mjs";
+import { envelope, fmtTime, project, readJSON, solveRamp, writeJSON } from "./lib.mjs";
 
 const PACES = {
   off: { maxGap: Infinity, sentenceGap: Infinity, padAfter: 0, padBefore: 0, sentencePad: 0, fillers: false, quietOnly: true, noTrim: true },
@@ -26,6 +28,8 @@ const P = project(dir);
 const T = readJSON(P.f("words.json"), null);
 if (!T) throw new Error("Run transcribe.mjs first.");
 const edit = readJSON(P.f("edit.json"), { pace: "relaxed", remove: [], off: [] });
+edit.rampManual = edit.rampManual || [];
+edit.rampOff = edit.rampOff || [];
 
 // ---- commands that change intent ------------------------------------------
 for (let i = 0; i < args.length; i++) {
@@ -41,6 +45,14 @@ for (let i = 0; i < args.length; i++) {
     edit.remove = edit.remove.filter((r) => !(r.from === from && r.to === to));
   } else if (a === "--off") edit.off = [...new Set([...edit.off, args[++i]])];
   else if (a === "--on") { const id = args[++i]; edit.off = edit.off.filter((x) => x !== id); }
+  else if (a === "--ramp") {
+    const m = /^([\d.]+)-([\d.]+)$/.exec(args[++i] || "");
+    if (!m) throw new Error('Bad ramp range - use seconds of the source, e.g. --ramp 3.7-21.2');
+    const peak = args[i + 1] && /^[\d.]+$/.test(args[i + 1]) ? Number(args[++i]) : null;
+    edit.rampManual = edit.rampManual.filter((r) => r.id !== `r-${m[1]}`);
+    edit.rampManual.push({ id: `r-${m[1]}`, start: Number(m[1]), end: Number(m[2]), peak });
+  } else if (a === "--ramp-off") edit.rampOff = [...new Set([...edit.rampOff, args[++i]])];
+  else if (a === "--ramp-on") { const id = args[++i]; edit.rampOff = edit.rampOff.filter((x) => x !== id); }
 }
 if (!PACES[edit.pace]) throw new Error(`Unknown pace "${edit.pace}" (tight | natural)`);
 
@@ -176,15 +188,44 @@ if (!pace.noTrim && T.duration - tailStart > 0.1) cuts.push({ id: "c-tail", star
 for (const c of cuts) c.on = !edit.off.includes(c.id);
 edit.cuts = cuts;
 edit.hints = hints;
+edit.ramps = planRamps();
 writeJSON(P.f("edit.json"), edit);
 
 const on = cuts.filter((c) => c.on);
+for (const r of edit.ramps) console.log(`RAMP ${r.id}: ${r.start.toFixed(1)}-${r.end.toFixed(1)}s of the source, up to ${r.peak}x faster -> about ${r.outLen.toFixed(1)}s${r.on ? "" : " (off)"}`);
 const removed = on.reduce((s, c) => s + (c.end - c.start), 0);
 const by = {};
 for (const c of on) by[c.reason] = (by[c.reason] || 0) + 1;
 console.log(`${on.length} cuts, ${removed.toFixed(1)}s removed → ${(T.duration - removed).toFixed(1)}s  ` +
   Object.entries(by).map(([k, v]) => `${k}: ${v}`).join(", "));
 for (const h of hints) console.log("HINT " + h);
+
+/**
+ * Speed ramps (the fast-forward-and-ease look pros use on walk-throughs): footage where nobody speaks.
+ * Automatic: a whole clip with no words in it, or (one-clip videos) a word-free stretch of 6 s or more.
+ * Manual: --ramp A-B. Each one: ease up to a peak speed, cruise, ease back to normal, ending ~5-7 s long.
+ */
+function planRamps() {
+  const spans = [];
+  const clips = P.meta.clips || [];
+  const voiced = (a, b) => real.some((w) => w.start >= a - 0.05 && w.start < b); // a word's end can be stretched into the next clip
+  if (clips.length > 1) {
+    clips.forEach((c, i) => { if (c.duration >= 4 && !voiced(c.start, c.start + c.duration)) spans.push({ id: `r-clip${i + 1}`, start: c.start, end: c.start + c.duration, peak: null }); });
+  } else {
+    let from = 0;
+    const edges = [...real.map((w) => [w.start, w.end]), [T.duration, T.duration]];
+    for (const [s, e] of edges) { if (s - from >= 6) spans.push({ id: `r-${from.toFixed(1)}`, start: from + 0.3, end: s - 0.3, peak: null }); from = Math.max(from, e); }
+  }
+  for (const m of edit.rampManual) spans.push({ ...m });
+  return spans.filter((r) => r.end - r.start >= 2).map((r) => {
+    const len = r.end - r.start;
+    const target = Math.min(len, Math.max(4.5, Math.min(7.5, len * 0.35)));
+    const solved = r.peak ? null : solveRamp(len, target, 30);
+    const peak = r.peak || solved.peak;
+    const outLen = r.peak ? solveRamp(len, len / (1 + (peak - 1) * 0.55), 30).outLen : solved.outLen;
+    return { id: r.id, start: +r.start.toFixed(3), end: +r.end.toFixed(3), peak, outLen: +outLen.toFixed(3), on: !edit.rampOff.includes(r.id) };
+  });
+}
 
 function parseRange(s) {
   const m = /^(w\d+)(?:-(w\d+))?$/.exec(s || "");

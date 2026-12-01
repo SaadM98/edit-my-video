@@ -1,6 +1,6 @@
 ---
 name: edit-my-video
-description: Turn a talking-to-camera clip (real estate agents, creators) into a post-ready 9:16 Reel/TikTok/Short — gentle cuts (long pauses, retakes), captions placed clear of the app buttons, optional designed motion graphics, zoom-ins and sound effects, with a preview page to pick looks. Free and local (Parakeet/whisper.cpp, ffmpeg, HyperFrames). Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
+description: Turn a talking-to-camera clip (real estate agents, creators) into a post-ready 9:16 Reel/TikTok/Short — gentle cuts (long pauses, retakes), a camera that zooms in and follows the speaker, captions that sit around the speaker in the scene, speed ramps on walk-arounds, optional designed motion graphics and sound effects, with a preview page to pick looks. Free and local (Parakeet/whisper.cpp, ffmpeg, HyperFrames). Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
 ---
 
 # Edit my video
@@ -29,9 +29,11 @@ git -C $T pull --ff-only -q 2>/dev/null || true   # get the latest version (sile
 P=$(node $T/scripts/new.mjs "<clip1>" ["<clip2>" …] "<short-name>" | grep "/Video Edits/")
 # Several clips of the same home (front, kitchen, …): pass them in the order to show (ask the user
 # to confirm the order). They are joined into one video with a whip transition at each join.
-# Auto-zoom: if the person is tiny in the shot (lots of empty space above/below), the clip is
-# zoomed in (max 2x) so they fill the frame; normal shots are left alone. --no-zoom turns it off.
-# Captions follow the speaker around the frame automatically.
+# Virtual camera: the speaker is found in every clip (local model) and the frame zooms in and pans
+# to keep them framed, easing smoothly as they walk or come closer (zoom is capped so it stays sharp:
+# ~2.6x on 4K, less on small files). Clips with nobody on camera (home tours) are detected with Apple's
+# Vision framework and left wide, no zoom. --no-zoom turns the camera off. If a clip is mis-detected,
+# say so and re-run with --no-zoom.
 node $T/scripts/transcribe.mjs "$P"     # ~10 s per 2 min of video
 ```
 
@@ -44,9 +46,9 @@ Ask with one multi-select question (AskUserQuestion, `multiSelect: true`), all o
 - **Captions**
 - **Light graphics** (opening title, name tag, info cards on key points)
 - **Full-screen moments** (speaker shrinks into a corner while a designed slide takes over)
-- **Zoom at cuts** · **Sound effects** · **Clean up my audio** (second question if needed)
+- **Zoom at cuts** · **Sound effects** · **Clean up my audio** · **Speed ramps on silent footage** (second question if needed)
 
-Save the answer to `$P/picks.json` → `"features": {"cuts":true,"captions":true,"graphics":true,"fullscreen":false,"zoom":true,"sfx":true,"audio":true}`
+Save the answer to `$P/picks.json` → `"features": {"cuts":true,"captions":true,"graphics":true,"fullscreen":false,"zoom":true,"sfx":true,"audio":true,"ramps":true}`
 (keep other keys). Anything off is skipped everywhere — preview and render — and the page hides its step.
 
 ## 3. Cuts (only if "cuts" is on; otherwise `node $T/scripts/plan.mjs "$P" --pace off`)
@@ -74,7 +76,9 @@ node $T/scripts/plan.mjs "$P" --cut w339-w354 "retake"
 - Do NOT cut small stumbles, ums, deliberate repetition, numbers, prices, addresses, or anything
   that changes the meaning. When unsure, leave it in. Undo: `--keep-words wA-wB`.
 
-**Home tours / B-roll walkthroughs** (silent footage of rooms with narration): use `--pace off`; the quiet parts are the rooms. Don't auto-zoom (`--no-zoom`) and don't run the cutout if the agent is barely on camera. Use room-name bursts ("~huge|*FOYER*") as the main graphics.
+**Speed ramps** (on by default, feature `ramps`): footage where nobody speaks (a whole B-roll clip, or a 6 s+ silent stretch) is fast-forwarded with an ease-in / cruise / ease-out curve and a soft motion blur, ending ~5-7 s long, like pro Instagram walk-arounds. `plan.mjs` prints `RAMP …` lines. A long whoosh plays as it takes off and a thump + shake as it lands; no camera cuts happen inside it. Manual: `plan.mjs "$P" --ramp 3.7-21.2 [peak]` (source seconds), `--ramp-off r-clip2`. Turn all off with `features.ramps:false`. Re-run `render-cut.mjs` then `cutout.mjs` after changing ramps.
+
+**Home tours / B-roll walkthroughs** (silent footage of rooms with narration): use `--pace off`; the quiet parts are the rooms. Use room-name bursts ("~huge|*FOYER*") as the main graphics. If the narration is over the footage, ramps skip those stretches automatically.
 
 **Maximum length: 2:00.** If the edit is still over 2 minutes after the gentle cuts, tell the user and offer: a tighter pace (`--pace natural`), or cutting whole sections they choose (`--cut wA-wB "too long"`). Export refuses anything over 2:00.
 
@@ -129,7 +133,7 @@ graphics.js. Use them for listing details (price/beds/baths) or when the user as
 
 Captions are automatically smart: words a graphic already shows (bursts, strike, circle, stamp, black screen, hook) are never captioned, and captions hide while those graphics are up. In `negative` and `stack`, each caption group rotates through a look (plain, condensed main word, serif main word, negative main word, behind the head when there is room and no icon on screen), so only some words are negative and some sit behind the speaker.
 
-Captions: default `style` = `negative` for reels (mixed looks, see above); `kinetic` (one word, white) for calm videos. Other reel styles: `duo` (big colour word +
+Captions: default `style` = `scene` ("In the scene") once the cutout exists: words are tucked behind the speaker's head or sit beside it, are locked to them frame by frame (they move and grow as the speaker comes closer), spring in word by word, and stop when a speed ramp starts. Needs the cutout (`cutout.mjs`). Without a cutout the default is `negative` (mixed looks, see above); `kinetic` (one word, white) for calm videos. Other reel styles: `duo` (big colour word +
 small words), `stack` (stacked mixed sizes, colour keywords), `negative` (stacked, keywords show the video inverted inside the letters), `serif` (condensed keyword + serif
 words). Older: behind pop highlight clean luxury. All placement stays inside the Reels/TikTok/Shorts
 safe area automatically.

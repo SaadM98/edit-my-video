@@ -38,7 +38,7 @@
       "<div style=\"top:" + 0.42 * H + "px;bottom:" + 480 * u + "px;right:0;width:" + 150 * u + "px\">Buttons</div>";
     stage.appendChild(o);
   }
-  var STYLE_ORDER = ["kinetic", "duo", "stack", "negative", "serif", "behind", "pop", "highlight"];
+  var STYLE_ORDER = ["scene", "kinetic", "duo", "stack", "negative", "serif", "behind", "pop", "highlight"];
   var SWATCHES = ["#FFD60A", "#22C55E", "#FF7A3D", "#60A5FA", "#F472B6", "#FFFFFF", "#D6B46C"];
   var MOMENT_NAMES = { hook: "Opening title", lower: "Name tag", callout: "Info card", stat: "Big number", listing: "Listing card",
     location: "Location pin", push: "Push-in zoom", list: "Full-screen list", big: "Full-screen statement", cta: "End card",
@@ -143,7 +143,7 @@
           W: W, H: H, duration: S.cut.duration, style: opts.style, accent: opts.accent, theme: opts.theme || "editorial",
           gfxAccent: opts.gfxAccent || Sc.brand.accent || null, brand: Sc.brand, moments: opts.moments || [], words: S.cut.words,
           joins: S.cut.joins, punch: Boolean(opts.punch), fixes: S.picks.fixes, replace: S.picks.replace, hasCutout: cutoutOn,
-          headTop: Sc.framing.headTop, iconBase: "/assets/icons/", photoBase: "/p/", track: Sc.framing.track || null, clipJoins: S.cut.clipJoins || [],
+          headTop: Sc.framing.headTop, iconBase: "/assets/icons/", photoBase: "/p/", track: Sc.framing.track || null, clipJoins: S.cut.clipJoins || [], ramps: S.cut.ramps || [],
         },
       });
       s.tl = tl;
@@ -156,7 +156,7 @@
           Math.max.apply(null, hooks.map(function (h) { return h.t1; })) + 0.3] : [-1, -1];
       }
       s.cues = opts.sfx ? EMVGraphics.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration })
-        .concat(EMVReel.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration, joins: S.cut.joins, clipJoins: S.cut.clipJoins || [], punch: Boolean(opts.punch) })) : [];
+        .concat(EMVReel.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration, joins: S.cut.joins, clipJoins: S.cut.clipJoins || [], ramps: S.cut.ramps || [], punch: Boolean(opts.punch) })) : [];
       if (clock) tl.seek(clock.time());
     };
     s.fit();
