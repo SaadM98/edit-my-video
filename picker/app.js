@@ -3,7 +3,7 @@
   "use strict";
   var S = null; // server state
   var step = "cuts";
-  var ALL_STEPS = [["choose", "Choose"], ["cuts", "Cuts"], ["captions", "Captions"], ["graphics", "Extras"], ["export", "Export"]];
+  var ALL_STEPS = [["choose", "Choose"], ["cuts", "Cuts"], ["words", "Text"], ["captions", "Captions"], ["graphics", "Extras"], ["export", "Export"]];
   var FEATURES = [
     ["cuts", "Cut long pauses and retakes", "Keeps everything you say; only removes dead air and do-overs."],
     ["captions", "Captions", "Word-by-word captions, placed clear of the app buttons."],
@@ -19,6 +19,7 @@
     return ALL_STEPS.filter(function (x) {
       if (x[0] === "cuts") return f.cuts;
       if (x[0] === "captions") return f.captions;
+      if (x[0] === "words") return f.captions || f.graphics || f.fullscreen;
       if (x[0] === "graphics") return f.graphics || f.fullscreen || f.zoom || f.sfx;
       return true;
     }).map(function (x, i) { return [x[0], (i + 1) + " · " + x[1]]; });
@@ -102,7 +103,7 @@
     stopAll();
     step = next;
     nav();
-    ({ choose: viewChoose, cuts: viewCuts, captions: viewCaptions, graphics: viewGraphics, export: viewExport })[step]();
+    ({ choose: viewChoose, cuts: viewCuts, words: viewWords, captions: viewCaptions, graphics: viewGraphics, export: viewExport })[step]();
     window.scrollTo(0, 0);
   }
 
@@ -265,6 +266,44 @@
         }
         go(nextAfter("choose"));
       });
+    });
+  }
+
+  // ---------- Text: fix any word the speech-to-text got wrong ------------------------
+  function viewWords() {
+    var fixes = Object.assign({}, S.picks.fixes || {});
+    var FIELDS = ["text", "title", "label", "place", "sub", "value", "tag", "address"];
+    var gfx = (S.scene.moments || []).filter(function (m) { return FIELDS.some(function (f) { return m[f]; }); });
+    var lines = [], cur = [];
+    S.cut.words.forEach(function (w) { cur.push(w); if (/[.!?]$/.test(w.text)) { lines.push(cur); cur = []; } });
+    if (cur.length) lines.push(cur);
+    $("view").innerHTML = "<h1>Check the words</h1><p class=\"sub\">Speech-to-text can mishear names and places. Click any word to fix it. Fixed words turn orange.</p>" +
+      "<div class=\"two\"><div class=\"card words\">" + lines.map(function (ln) {
+        return "<p>" + ln.map(function (w) {
+          return "<span class=\"wd" + (fixes[w.id] ? " fx" : "") + "\" contenteditable=\"true\" spellcheck=\"true\" data-w=\"" + w.id + "\">" + esc(fixes[w.id] || w.text) + "</span>";
+        }).join(" ") + "</p>";
+      }).join("") + "</div>" +
+      "<div class=\"card\"><b>Words in the graphics</b><p class=\"sub\" style=\"font-size:13px\">*word* = colour, | = new line, ~ = small line, ! = negative.</p>" +
+      (gfx.length ? gfx.map(function (m) {
+        return FIELDS.filter(function (f) { return typeof m[f] === "string"; }).map(function (f) {
+          return "<label class=\"gfield\"><small>" + esc(MOMENT_NAMES[m.type] || m.type) + (f !== "text" ? " · " + f : "") + "</small>" +
+            "<input data-m=\"" + m.id + "\" data-f=\"" + f + "\" value=\"" + esc(m[f]) + "\"></label>";
+        }).join("");
+      }).join("") : "<p class=\"sub\">No graphics with text.</p>") + "</div></div>";
+    var byId = {};
+    S.cut.words.forEach(function (w) { byId[w.id] = w; });
+    all(".wd").forEach(function (sp) {
+      sp.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); sp.blur(); } };
+      sp.onblur = function () {
+        var v = sp.textContent.trim(), orig = byId[sp.dataset.w].text;
+        if (!v || v === orig) { delete fixes[sp.dataset.w]; sp.textContent = orig; } else fixes[sp.dataset.w] = v;
+        sp.classList.toggle("fx", Boolean(fixes[sp.dataset.w]));
+      };
+    });
+    setBar("Captions and graphics update everywhere.", "Save words →", function () {
+      var edits = all(".gfield input").map(function (i) { return { id: i.dataset.m, field: i.dataset.f, value: i.value }; });
+      api("/api/picks", { fixes: fixes }).then(function () { return api("/api/moments", { edits: edits }); })
+        .then(load).then(function () { go(nextAfter("words")); });
     });
   }
 

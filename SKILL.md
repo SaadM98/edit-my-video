@@ -78,6 +78,8 @@ node $T/scripts/cutout.mjs "$P"   (background)   # 2–4 min: speaker cutout + f
 
 ## 4. Proofread captions → `$P/picks.json`
 
+Always tell the user they can fix any misheard word on the page's **Text** step (names, streets and neighbourhoods are the usual ones), and point out any words you are unsure of, e.g. "I heard *Valor Village*, is that right?".
+
 Fix brands, people, streets and places speech-to-text misspells:
 `{"replace": [["Vaughn","Vaughan"],["Mississaga","Mississauga"]], "fixes": {"w123": "$1.2M"}}`.
 
@@ -130,7 +132,7 @@ node $T/picker/server.mjs "$P" 4777     # background; then http://localhost:4777
 ```
 
 (Claude desktop: open it in the preview pane. Codex or a terminal: run `open http://localhost:4777` so it opens in the default browser.)
-Steps: Choose (the same feature switches) → Cuts → Captions (7 looks side by side, colour) →
+Steps: Choose (the same feature switches) → Cuts → Text (click any misheard word in the captions to fix it; edit the words inside graphics) → Captions (7 looks side by side, colour) →
 Extras (theme, graphics on/off, zoom, sound) → Export. "Show app overlay" draws where the
 Instagram/TikTok buttons and text sit. Restart the server after editing files by hand.
 

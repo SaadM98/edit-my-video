@@ -122,11 +122,22 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (p === "/api/picks") {
-        const allowed = ["style", "accent", "punch", "canvas", "theme", "gfxAccent", "sfx", "momentsOff", "features"];
+        const allowed = ["style", "accent", "punch", "canvas", "theme", "gfxAccent", "sfx", "momentsOff", "features", "fixes"];
         const next = { ...readJSON(P.f("picks.json"), {}) };
         for (const k of allowed) if (k in body) next[k] = body[k];
         writeJSON(P.f("picks.json"), next);
         return send(res, 200, next);
+      }
+      if (p === "/api/moments") {
+        // Edit the words inside graphics: [{ id, field, value }]
+        const FIELDS = ["text", "title", "label", "place", "sub", "value", "tag", "address"];
+        const file = readJSON(P.f("moments.json"), { moments: [] });
+        for (const e of Array.isArray(body.edits) ? body.edits : []) {
+          const m = file.moments.find((x) => x.id === e.id);
+          if (m && FIELDS.includes(e.field) && typeof e.value === "string") m[e.field] = e.value.slice(0, 200);
+        }
+        writeJSON(P.f("moments.json"), file);
+        return send(res, 200, { ok: true });
       }
       if (p === "/api/cutout") { startJob("cutout", [["cutout.mjs"]]); return send(res, 200, { ok: true }); }
       if (p === "/api/export") { startJob("export", [["compose.mjs"]]); return send(res, 200, { ok: true }); }
