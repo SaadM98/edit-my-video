@@ -270,38 +270,68 @@
   }
 
   // ---------- Text: fix any word the speech-to-text got wrong ------------------------
+  // Same simple interaction everywhere: click a word, type the fix, press Enter.
   function viewWords() {
     var fixes = Object.assign({}, S.picks.fixes || {});
-    var FIELDS = ["text", "title", "label", "place", "sub", "value", "tag", "address"];
-    var gfx = (S.scene.moments || []).filter(function (m) { return FIELDS.some(function (f) { return m[f]; }); });
+    var FIELDS = ["text", "title", "label", "place", "sub"];
+    var byId = {};
+    S.cut.words.forEach(function (w) { byId[w.id] = w; });
     var lines = [], cur = [];
     S.cut.words.forEach(function (w) { cur.push(w); if (/[.!?]$/.test(w.text)) { lines.push(cur); cur = []; } });
     if (cur.length) lines.push(cur);
-    $("view").innerHTML = "<h1>Check the words</h1><p class=\"sub\">Speech-to-text can mishear names and places. Click any word to fix it. Fixed words turn orange.</p>" +
-      "<div class=\"two\"><div class=\"card words\">" + lines.map(function (ln) {
+    var plan = {};
+    EMVReel.schedule(S.scene.moments, S.cut.words, S.cut.duration).concat(EMVGraphics.schedule(S.scene.moments, S.cut.words, S.cut.duration))
+      .forEach(function (p) { plan[p.m.id] = p.t0; });
+    // A graphic field -> editable words, keeping its hidden styling marks (* ~ ! |) intact.
+    function gWords(m, f) {
+      return String(m[f]).split("|").map(function (ln, li) {
+        var pre = (ln.match(/^[~!]*/) || [""])[0];
+        return ln.slice(pre.length).split(" ").map(function (tok, ti) {
+          var mm = /^(\**)(.*?)(\**)$/.exec(tok);
+          return "<span class=\"wd\" contenteditable=\"true\" data-m=\"" + m.id + "\" data-f=\"" + f + "\" data-l=\"" + li + "\" data-t=\"" + ti +
+            "\" data-orig=\"" + esc(mm[2]) + "\">" + esc(mm[2]) + "</span>";
+        }).join(" ");
+      }).join(" ");
+    }
+    var gfx = (S.scene.moments || []).filter(function (m) { return !m.off && FIELDS.some(function (f) { return typeof m[f] === "string" && m[f]; }); })
+      .sort(function (x, y) { return (plan[x.id] || 0) - (plan[y.id] || 0); });
+    $("view").innerHTML = "<h1>Fix any misspelled words</h1><p class=\"sub\">Click a word, type the correct spelling, press Enter. Names and places are the usual ones.</p>" +
+      "<div class=\"card words\" style=\"max-width:760px\"><div class=\"wlabel\">Captions</div>" + lines.map(function (ln) {
         return "<p>" + ln.map(function (w) {
-          return "<span class=\"wd" + (fixes[w.id] ? " fx" : "") + "\" contenteditable=\"true\" spellcheck=\"true\" data-w=\"" + w.id + "\">" + esc(fixes[w.id] || w.text) + "</span>";
+          return "<span class=\"wd" + (fixes[w.id] ? " fx" : "") + "\" contenteditable=\"true\" data-w=\"" + w.id + "\">" + esc(fixes[w.id] || w.text) + "</span>";
         }).join(" ") + "</p>";
-      }).join("") + "</div>" +
-      "<div class=\"card\"><b>Words in the graphics</b><p class=\"sub\" style=\"font-size:13px\">*word* = colour, | = new line, ~ = small line, ! = negative.</p>" +
-      (gfx.length ? gfx.map(function (m) {
-        return FIELDS.filter(function (f) { return typeof m[f] === "string"; }).map(function (f) {
-          return "<label class=\"gfield\"><small>" + esc(MOMENT_NAMES[m.type] || m.type) + (f !== "text" ? " · " + f : "") + "</small>" +
-            "<input data-m=\"" + m.id + "\" data-f=\"" + f + "\" value=\"" + esc(m[f]) + "\"></label>";
-        }).join("");
-      }).join("") : "<p class=\"sub\">No graphics with text.</p>") + "</div></div>";
-    var byId = {};
-    S.cut.words.forEach(function (w) { byId[w.id] = w; });
+      }).join("") +
+      (gfx.length ? "<div class=\"wlabel\" style=\"margin-top:22px\">Text in the graphics</div>" + gfx.map(function (m) {
+        return "<p><span class=\"wtime\">" + fmt(plan[m.id] || 0) + "</span>" +
+          FIELDS.filter(function (f) { return typeof m[f] === "string" && m[f]; }).map(function (f) { return gWords(m, f); }).join(" · ") + "</p>";
+      }).join("") : "") + "</div>";
     all(".wd").forEach(function (sp) {
       sp.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); sp.blur(); } };
       sp.onblur = function () {
-        var v = sp.textContent.trim(), orig = byId[sp.dataset.w].text;
-        if (!v || v === orig) { delete fixes[sp.dataset.w]; sp.textContent = orig; } else fixes[sp.dataset.w] = v;
-        sp.classList.toggle("fx", Boolean(fixes[sp.dataset.w]));
+        var orig = sp.dataset.w ? byId[sp.dataset.w].text : sp.dataset.orig;
+        var v = sp.textContent.trim();
+        if (!v) { v = orig; sp.textContent = orig; }
+        if (sp.dataset.w) { if (v === orig) delete fixes[sp.dataset.w]; else fixes[sp.dataset.w] = v; }
+        sp.classList.toggle("fx", v !== orig);
       };
     });
-    setBar("Captions and graphics update everywhere.", "Save words →", function () {
-      var edits = all(".gfield input").map(function (i) { return { id: i.dataset.m, field: i.dataset.f, value: i.value }; });
+    setBar("", "Save and continue →", function () {
+      var edits = [];
+      gfx.forEach(function (m) {
+        FIELDS.forEach(function (f) {
+          if (typeof m[f] !== "string" || !m[f]) return;
+          var lns = String(m[f]).split("|").map(function (ln, li) {
+            var pre = (ln.match(/^[~!]*/) || [""])[0];
+            return pre + ln.slice(pre.length).split(" ").map(function (tok, ti) {
+              var mm = /^(\**)(.*?)(\**)$/.exec(tok);
+              var sp = document.querySelector(".wd[data-m=\"" + m.id + "\"][data-f=\"" + f + "\"][data-l=\"" + li + "\"][data-t=\"" + ti + "\"]");
+              return mm[1] + (sp ? sp.textContent.trim() || mm[2] : mm[2]) + mm[3];
+            }).join(" ");
+          });
+          var val = lns.join("|");
+          if (val !== m[f]) edits.push({ id: m.id, field: f, value: val });
+        });
+      });
       api("/api/picks", { fixes: fixes }).then(function () { return api("/api/moments", { edits: edits }); })
         .then(load).then(function () { go(nextAfter("words")); });
     });
