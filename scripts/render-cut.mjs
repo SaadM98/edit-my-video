@@ -94,6 +94,7 @@ writeJSON(P.f("words-cut.json"), {
   duration: realDur, width: W, height: H, fps,
   joins: segMap.slice(1).map((m) => +m.out.toFixed(3)),
   cutsOut,
+  clipJoins: (P.meta.clips || []).slice(1).map((c) => toOut(c.start + 0.001)).filter((x) => x != null).map((x) => +x.toFixed(3)),
   words,
 });
 console.log(`cut.mp4: ${realDur.toFixed(1)}s (from ${info.duration.toFixed(1)}s), ${n} pieces, ${W}x${H}`);

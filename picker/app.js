@@ -143,7 +143,7 @@
           W: W, H: H, duration: S.cut.duration, style: opts.style, accent: opts.accent, theme: opts.theme || "editorial",
           gfxAccent: opts.gfxAccent || Sc.brand.accent || null, brand: Sc.brand, moments: opts.moments || [], words: S.cut.words,
           joins: S.cut.joins, punch: Boolean(opts.punch), fixes: S.picks.fixes, replace: S.picks.replace, hasCutout: cutoutOn,
-          headTop: Sc.framing.headTop, iconBase: "/assets/icons/", photoBase: "/p/",
+          headTop: Sc.framing.headTop, iconBase: "/assets/icons/", photoBase: "/p/", track: Sc.framing.track || null, clipJoins: S.cut.clipJoins || [],
         },
       });
       s.tl = tl;
@@ -156,7 +156,7 @@
           Math.max.apply(null, hooks.map(function (h) { return h.t1; })) + 0.3] : [-1, -1];
       }
       s.cues = opts.sfx ? EMVGraphics.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration })
-        .concat(EMVReel.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration, joins: S.cut.joins, punch: Boolean(opts.punch) })) : [];
+        .concat(EMVReel.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration, joins: S.cut.joins, clipJoins: S.cut.clipJoins || [], punch: Boolean(opts.punch) })) : [];
       if (clock) tl.seek(clock.time());
     };
     s.fit();

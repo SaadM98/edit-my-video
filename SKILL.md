@@ -26,7 +26,12 @@ git -C $T pull --ff-only -q 2>/dev/null || true   # get the latest version (sile
 ## 1. Prepare (fast) and start the slow cutout early
 
 ```bash
-P=$(node $T/scripts/new.mjs "<video file>" "<short-name>" | head -1)
+P=$(node $T/scripts/new.mjs "<clip1>" ["<clip2>" …] "<short-name>" | grep "/Video Edits/")
+# Several clips of the same home (front, kitchen, …): pass them in the order to show (ask the user
+# to confirm the order). They are joined into one video with a whip transition at each join.
+# Auto-zoom: if the person is tiny in the shot (lots of empty space above/below), the clip is
+# zoomed in (max 2x) so they fill the frame; normal shots are left alone. --no-zoom turns it off.
+# Captions follow the speaker around the frame automatically.
 node $T/scripts/transcribe.mjs "$P"     # ~10 s per 2 min of video
 ```
 

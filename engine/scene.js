@@ -62,7 +62,7 @@
       global.EMVReel.build({
         gsap: o.gsap, tl: o.tl, W: D.W, H: D.H, duration: D.duration, words: D.words, joins: D.joins,
         moments: D.moments, punch: D.punch, hasCutout: Boolean(D.hasCutout), headTop: D.headTop, pushSpans: pushSpans,
-        iconBase: D.iconBase, photoBase: D.photoBase,
+        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins,
         els: { frame: q("speaker-frame"), push: q("speaker-push"), speaker: q("speaker"), behind: q("behind"), front: q("gfx-front"), caps: [capLayer] },
       });
     }
@@ -78,6 +78,19 @@
       D.words.forEach(function (w) { if (w.start >= p.t0 - 0.05 && w.start < p.t1 - 0.15) covered[w.id] = 1; });
     });
     var capWords = D.words.filter(function (w) { return !covered[w.id]; });
+    // Captions follow the speaker around the frame.
+    if (spec && !spec.behind && D.track && D.track.length > 1) {
+      var mcx = D.track.map(function (p) { return p.cx; }).filter(function (v) { return v != null; }).sort()[Math.floor(D.track.length / 2)] || 0.5;
+      var mtop = D.headTop || 0.25, maxX = 0.16 * D.W, maxY = 0.08 * D.H;
+      D.track.forEach(function (p, i) {
+        if (p.cx == null) return;
+        var dx = Math.max(-maxX, Math.min(maxX, (p.cx - mcx) * D.W * 0.85));
+        var dy = Math.max(-maxY, Math.min(maxY, ((p.top == null ? mtop : p.top) - mtop) * D.H * 0.6));
+        var tt = Math.max(0, p.t - 0.5);
+        if (i === 0) o.tl.set(capLayer, { left: dx, right: -dx, top: dy, bottom: -dy }, 0);
+        else o.tl.to(capLayer, { left: dx, right: -dx, top: dy, bottom: -dy, duration: 1, ease: "sine.inOut" }, tt);
+      });
+    }
     if (spec) {
       global.EMVCaptions.build({
         behindLayer: !spec.behind && D.hasCutout ? q("behind") : null,

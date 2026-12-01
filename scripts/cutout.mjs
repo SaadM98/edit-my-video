@@ -51,7 +51,7 @@ function framing(file) {
     "-f", "rawvideo", "-pix_fmt", "gray", "-"], { maxBuffer: 1 << 26 });
   const buf = r.stdout || Buffer.alloc(0);
   const n = Math.floor(buf.length / (W * H));
-  const cx = [], top = [];
+  const cx = [], top = [], track = [];
   for (let f = 0; f < n; f++) {
     let sx = 0, s = 0, t = -1;
     for (let y = 0; y < H; y++) {
@@ -61,7 +61,8 @@ function framing(file) {
     }
     if (s > 0) cx.push(sx / s / W);
     if (t >= 0) top.push(t / H);
+    track.push({ t: f, cx: s > 0 ? +(sx / s / W).toFixed(3) : null, top: t >= 0 ? +(t / H).toFixed(3) : null });
   }
   const med = (a, d) => (a.length ? a.sort((p, q) => p - q)[Math.floor(a.length / 2)] : d);
-  return { cx: +med(cx, 0.5).toFixed(3), headTop: +med(top, 0.15).toFixed(3), samples: n };
+  return { cx: +med(cx, 0.5).toFixed(3), headTop: +med(top, 0.15).toFixed(3), samples: n, track };
 }
