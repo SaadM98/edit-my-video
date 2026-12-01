@@ -52,6 +52,7 @@ else if (useCutout) {
 }
 
 const D = +cut.duration.toFixed(3);
+if (D > 120.5) throw new Error(`This edit is ${D.toFixed(0)}s; the maximum is 2:00. Put back fewer cuts, use a tighter pace, or remove a section, then export again.`);
 // 3D icons and the agent's own photos used by the moments.
 fs.mkdirSync(path.join(A, "icons"), { recursive: true });
 for (const m of moments.filter((x) => !x.off)) {

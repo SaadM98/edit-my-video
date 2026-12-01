@@ -3,7 +3,7 @@
 // words-cut.json (caption words on the new timeline + where the cuts land).
 //   node render-cut.mjs <project>
 import fs from "node:fs";
-import { probe, project, readJSON, run, writeJSON } from "./lib.mjs";
+import { MAX_SECONDS, probe, project, readJSON, run, writeJSON } from "./lib.mjs";
 
 const P = project(process.argv[2]);
 const T = readJSON(P.f("words.json"), null);
@@ -97,4 +97,5 @@ writeJSON(P.f("words-cut.json"), {
   clipJoins: (P.meta.clips || []).slice(1).map((c) => toOut(c.start + 0.001)).filter((x) => x != null).map((x) => +x.toFixed(3)),
   words,
 });
+if (realDur > MAX_SECONDS + 0.5) console.log(`OVER 2:00 — the edit is ${realDur.toFixed(1)}s. Tighten the pace or cut whole sections (ask the user which) before exporting.`);
 console.log(`cut.mp4: ${realDur.toFixed(1)}s (from ${info.duration.toFixed(1)}s), ${n} pieces, ${W}x${H}`);

@@ -172,6 +172,9 @@ export function sceneSetup(P) {
   return { cut, picks, brand, framing, W, H, pos, moments };
 }
 
+/** Finished videos are at most 2 minutes (Reels/TikTok sweet spot). */
+export const MAX_SECONDS = 120;
+
 export const fmtTime = (t) => {
   const m = Math.floor(t / 60);
   return `${m}:${(t - m * 60).toFixed(1).padStart(4, "0")}`;

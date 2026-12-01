@@ -74,6 +74,8 @@ node $T/scripts/plan.mjs "$P" --cut w339-w354 "retake"
 - Do NOT cut small stumbles, ums, deliberate repetition, numbers, prices, addresses, or anything
   that changes the meaning. When unsure, leave it in. Undo: `--keep-words wA-wB`.
 
+**Maximum length: 2:00.** If the edit is still over 2 minutes after the gentle cuts, tell the user and offer: a tighter pace (`--pace natural`), or cutting whole sections they choose (`--cut wA-wB "too long"`). Export refuses anything over 2:00.
+
 Then (always):
 
 ```bash

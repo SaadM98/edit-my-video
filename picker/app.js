@@ -364,6 +364,7 @@
       '<div class="two"><div><video class="player" id="pv" controls preload="auto" src="' + src("cut.mp4", "cut") + '"></video></div>' +
       '<div class="card"><div class="big">' + fmt(S.meta.duration) + " → " + fmt(C.duration) + "</div>" +
       '<div class="sub" style="margin:2px 0 0">' + removed.toFixed(1) + "s removed. Everything else you said stays in.</div>" +
+      (C.duration > 120.5 ? '<p style="color:#ff8a65;margin:10px 0 0;font-size:14px">This is over the 2:00 limit. Choose a tighter pace or ask Claude to cut a section.</p>' : "") +
       '<div class="chips">' + Object.keys(counts).map(function (k) { return '<span class="chip">' + counts[k] + " " + k + "</span>"; }).join("") + "</div>" +
       '<div style="display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap"><div><b>Pace</b><div class="sub" style="margin:0;font-size:13px">' +
       { relaxed: "Only long pauses and retakes", natural: "Also ums and medium pauses", tight: "Every pause and um" }[local.pace] + "</div></div>" +
