@@ -12,7 +12,7 @@ Nothing leaves your computer. The only cost is your Claude subscription.
 Easiest: paste `INSTALL-PROMPT.md` into Claude Code. Or by hand:
 
 ```bash
-git clone https://github.com/OWNER/edit-my-video.git ~/Developer/edit-my-video
+git clone https://github.com/SaadM98/edit-my-video.git ~/Developer/edit-my-video
 bash ~/Developer/edit-my-video/install.sh
 ```
 
