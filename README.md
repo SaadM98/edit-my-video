@@ -20,7 +20,7 @@ Updates arrive automatically: the skill runs `git pull` each time you edit a vid
 
 ## Use
 
-Open Claude Code and say: "edit this video: ~/Desktop/clip.mov". Claude follows `SKILL.md`.
+Open Claude Code or Codex and say: "edit this video: ~/Desktop/clip.mov". Claude follows `SKILL.md`.
 
 ## How it works
 

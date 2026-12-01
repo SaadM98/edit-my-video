@@ -129,7 +129,7 @@ safe area automatically.
 node $T/picker/server.mjs "$P" 4777     # background; then http://localhost:4777
 ```
 
-(Claude desktop: open it in the preview pane; otherwise `open http://localhost:4777`.)
+(Claude desktop: open it in the preview pane. Codex or a terminal: run `open http://localhost:4777` so it opens in the default browser.)
 Steps: Choose (the same feature switches) → Cuts → Captions (7 looks side by side, colour) →
 Extras (theme, graphics on/off, zoom, sound) → Export. "Show app overlay" draws where the
 Instagram/TikTok buttons and text sit. Restart the server after editing files by hand.

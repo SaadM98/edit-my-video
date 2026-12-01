@@ -37,16 +37,18 @@ if [ ! -d "$HOME/.claude/skills/media-use/audio/assets/sfx" ] && [ ! -d "$HOME/.
     && ok "Sound effects installed" || echo "  ! Sound effects not installed (videos still work, just without whooshes/pops)."
 else ok "Sound effects found"; fi
 
-step "5/6 Registering the skill with Claude Code"
+step "5/6 Registering the skill with Claude Code and Codex"
 mkdir -p "$HOME/.claude/skills"
 ln -sfn "$T" "$HOME/.claude/skills/edit-my-video"
+mkdir -p "$HOME/.codex/skills"
+ln -sfn "$T" "$HOME/.codex/skills/edit-my-video"
 mkdir -p "$HOME/.config/edit-my-video" "$HOME/Movies/Video Edits"
-ok "Skill linked at ~/.claude/skills/edit-my-video"
+ok "Skill linked for Claude Code (~/.claude/skills) and Codex (~/.codex/skills)"
 
 step "6/6 Quick self-test"
 PATH="/opt/homebrew/bin:$PATH" node -e "import('$T/scripts/lib.mjs').then(m=>{m.hyperframesEnv();console.log('  ✓ tool loads, Node 22+ found')})"
 ffmpeg -hide_banner -filters 2>/dev/null | grep -q " afftdn " && ok "ffmpeg audio filters available"
 
-printf "\n\033[1mDone.\033[0m Open Claude Code and say: \"edit this video: <path to your clip>\".\n"
+printf "\n\033[1mDone.\033[0m Open Claude Code or Codex and say: \"edit this video: <path to your clip>\".\n"
 printf "The first time, Claude asks for your name, brokerage, phone and brand colour.\n"
 printf "Updates: Claude pulls the latest version automatically each time you edit.\n"

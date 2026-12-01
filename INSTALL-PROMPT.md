@@ -1,7 +1,7 @@
 # Install prompt (paste into Claude Code)
 
 Send everything below the line to anyone with a Mac (Apple chip, M1 or newer). They paste it into
-Claude Code — the Code tab in the Claude desktop app. No GitHub account needed.
+Claude Code (the Code tab in the Claude desktop app) or Codex (ChatGPT's coding app). No GitHub account needed.
 
 ---
 
