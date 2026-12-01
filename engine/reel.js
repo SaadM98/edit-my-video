@@ -34,6 +34,22 @@
     };
   }
 
+  /** Which look a photo moment gets: asked for, else float (1 photo) / orbit (2+). Needs the cutout unless cards/full. */
+  function photoLayout(m, hasCutout) {
+    var n = [].concat(m.src || []).length;
+    var want = m.layout || (n > 1 ? "orbit" : "float");
+    if (!hasCutout && /^(orbit|float|backdrop)$/.test(want)) return "cards";
+    return want;
+  }
+  /** Does this moment need the speaker cut out (it sits behind them)? */
+  function needsBehind(m) {
+    if (m.off) return false;
+    if (m.type === "burst") return Boolean(m.behind);
+    if (m.type === "icon") return m.behind !== false;
+    if (m.type === "photo") return /^(orbit|float|backdrop)$/.test(m.layout || ([].concat(m.src || []).length > 1 ? "orbit" : "float"));
+    return false;
+  }
+
   /** Reel moments with times. */
   function schedule(moments, words, duration) {
     var at = idx(words);
@@ -43,7 +59,8 @@
       var t0 = m.at === "end" ? duration - (DEFAULT_LEN[m.type] || 2) : at(m.at || "start");
       if (t0 == null) return;
       var t1 = m.until ? at(m.until, "end") : null;
-      t1 = t1 == null ? t0 + (DEFAULT_LEN[m.type] || 2) : t1 + 0.2;
+      var len = m.type === "photo" ? Math.min(9, Math.max(2.6, 1.7 * [].concat(m.src || []).length + 0.8)) : (DEFAULT_LEN[m.type] || 2);
+      t1 = t1 == null ? t0 + len : t1 + 0.2;
       t1 = Math.min(t1, duration - 0.05);
       if (t1 - t0 < 0.4) t1 = Math.min(duration - 0.05, t0 + 0.4);
       var spoken = words.filter(function (w) { return w.start >= t0 - 0.05 && w.start <= t1; });
@@ -296,21 +313,158 @@
         tl.fromTo(img, { y: 0 }, { y: -18 * u, duration: Math.max(0.3, (s.t1 - s.t0 - 0.5) / 2), ease: "sine.inOut", yoyo: true, repeat: 1 }, s.t0 + 0.4);
         tl.to(wrap, { scale: 0, opacity: 0, duration: 0.18, ease: "back.in(2)" }, s.t1 - 0.18);
       },
+      /**
+       * The agent's own photos. They never cut away from the agent; they live in the scene:
+       *   float     cards beside the agent, bobbing, tucked behind their shoulders (default for 1 photo)
+       *   orbit     cards circling the agent in 3D, passing behind them and in front (default for 2+)
+       *   backdrop  the photo fills the frame BEHIND the agent (needs the cutout), slow push-in
+       *   full      the photo takes the whole screen, the agent shrinks to a bubble and keeps talking
+       *   cards     tilted cards popping in front (also what the others fall back to with no cutout)
+       */
       photo: function (s) {
-        var m = s.m;
-        var srcs = [].concat(m.src || []);
+        var m = s.m, srcs = [].concat(m.src || []);
+        if (!srcs.length) return;
+        var layout = photoLayout(m, o.hasCutout && E.behind);
+        var dur = s.t1 - s.t0;
+        function card(parent, src, w) {
+          var c = el("div", "r-photo r-pcard", parent);
+          var img = el("img", "", c);
+          img.src = (o.photoBase || "assets/") + src;
+          c.style.width = w + "px";
+          return c;
+        }
+        // Follow the agent: call fn(t) on a steady beat and glide to what it returns.
+        function follow(nodes, t0, t1, fn) {
+          var step = 1 / 12, prev = fn(t0);
+          tl.set(nodes, prev, t0);
+          for (var ts = t0 + step; ts < t1 + step; ts += step) {
+            var cur = fn(Math.min(ts, t1));
+            tl.to(nodes, Object.assign({ duration: step, ease: "none" }, cur), ts - step);
+          }
+        }
+        var A = anchorsFor();
+        function anchorsFor() { return global.EMVCaptions && global.EMVCaptions.anchors ? global.EMVCaptions.anchors({ track: o.track, headTop: o.headTop }, W, H) : null; }
+        function who(t) {
+          var p = A ? A.at(t) : { cx: W / 2, top: headY, left: W * 0.3, right: W * 0.7, bottom: Math.min(0.9 * H, headY + 0.4 * H) };
+          return { cx: p.cx, top: p.top, left: p.left, right: p.right, ph: p.bottom - p.top };
+        }
+
+        if (layout === "backdrop") {
+          var wrap = el("div", "r-bd", E.behind);
+          E.behind.insertBefore(wrap, E.behind.firstChild);
+          show(wrap, s.t0, s.t1);
+          var per = dur / srcs.length;
+          srcs.forEach(function (src, i) {
+            var pic = el("div", "r-bdpic", wrap);
+            pic.style.backgroundImage = "url('" + (o.photoBase || "assets/") + src + "')";
+            var a0 = s.t0 + i * per, a1 = i === srcs.length - 1 ? s.t1 : a0 + per + 0.25;
+            tl.fromTo(pic, { opacity: 0, scale: 1.05 }, { opacity: 1, scale: 1.05, duration: 0.3, ease: "sine.out" }, a0);
+            tl.fromTo(pic, { scale: 1.05, xPercent: i % 2 ? 1.5 : -1.5 }, { scale: 1.16, xPercent: i % 2 ? -1.5 : 1.5, duration: a1 - a0, ease: "none" }, a0);
+            if (i < srcs.length - 1) tl.to(pic, { opacity: 0, duration: 0.25 }, a1 - 0.25);
+          });
+          tl.fromTo(wrap, { opacity: 0 }, { opacity: 1, duration: 0.3 }, s.t0);
+          tl.to(wrap, { opacity: 0, duration: 0.3 }, s.t1 - 0.3);
+          return;
+        }
+
+        if (layout === "full") {
+          var fw = el("div", "r-full", E.back || E.front); // below the speaker, so their bubble stays on top
+          show(fw, s.t0, s.t1);
+          var fper = dur / srcs.length;
+          srcs.forEach(function (src, i) {
+            var pic = el("div", "r-bdpic", fw);
+            pic.style.backgroundImage = "url('" + (o.photoBase || "assets/") + src + "')";
+            var a0 = s.t0 + i * fper, a1 = i === srcs.length - 1 ? s.t1 : a0 + fper + 0.25;
+            tl.fromTo(pic, { opacity: 0, scale: 1.08 }, { opacity: 1, scale: 1.08, duration: 0.25, ease: "sine.out" }, a0);
+            tl.fromTo(pic, { scale: 1.08, yPercent: i % 2 ? 1.5 : -1.5 }, { scale: 1.2, yPercent: i % 2 ? -1.5 : 1.5, duration: a1 - a0, ease: "none" }, a0);
+            if (i < srcs.length - 1) tl.to(pic, { opacity: 0, duration: 0.25 }, a1 - 0.25);
+          });
+          tl.fromTo(fw, { opacity: 0 }, { opacity: 1, duration: 0.3 }, s.t0);
+          tl.to(fw, { opacity: 0, duration: 0.3 }, s.t1 - 0.3);
+          // The agent shrinks to a bubble in the corner and keeps talking; the voice never stops.
+          var bw = W * 0.34, bh = (bw * H) / W, bx = W - SAFE.right - bw, by = SAFE.bottom - bh, sc = bw / W;
+          E.frame.style.transformOrigin = "0 0";
+          var r = 26 * u / sc, shadow = "0px " + (26 * u / sc) + "px " + (60 * u / sc) + "px 0px rgba(0,0,0,0.5)";
+          tl.fromTo(E.frame, { x: 0, y: 0, scale: 1, borderRadius: 0, boxShadow: "0px 0px 0px 0px rgba(0,0,0,0)" },
+            { x: bx, y: by, scale: sc, borderRadius: r, boxShadow: shadow, duration: 0.6, ease: "expo.inOut" }, s.t0);
+          tl.to(E.frame, { x: 0, y: 0, scale: 1, borderRadius: 0, boxShadow: "0px 0px 0px 0px rgba(0,0,0,0)", duration: 0.55, ease: "expo.inOut" }, s.t1 - 0.55);
+          hideCaps(s.t0, s.t1);
+          return;
+        }
+
+        if (layout === "orbit") {
+          var n2 = Math.min(6, srcs.length), cw = (n2 > 3 ? 0.27 : 0.31) * W * (portrait ? 1 : 0.7);
+          var period = Math.max(5.5, n2 * 1.9);
+          srcs.slice(0, n2).forEach(function (src, i) {
+            var th0 = (2 * Math.PI * i) / n2 + Math.PI / 2; // first card starts in front
+            var front = card(E.front, src, cw), back = card(E.behind, src, cw);
+            [front, back].forEach(function (c) { c.style.visibility = "hidden"; c.style.left = "0px"; c.style.top = "0px"; });
+            function at(t) {
+              var th = th0 + (2 * Math.PI * (t - s.t0)) / period, d = Math.sin(th), p = who(t);
+              var cy = Math.min(0.5 * H, p.top + 0.35 * p.ph);
+              var rx = Math.min(0.4 * W, Math.max(0.3 * W, (p.right - p.left) * 0.8)) ;
+              return { d: d, x: p.cx + rx * Math.cos(th) - cw / 2, y: cy + 0.075 * H * d - (cw * 0.75) / 2, scale: 0.78 + 0.3 * (d + 1) / 2, opacity: 1,
+                rotation: -Math.cos(th) * 7, rotationY: -Math.cos(th) * 30, transformPerspective: 900 };
+            }
+            var step = 1 / 12, side = null, popT = s.t0 + i * 0.12;
+            var f0 = at(s.t0);
+            [front, back].forEach(function (c) { tl.set(c, { x: f0.x, y: f0.y, scale: f0.scale, rotation: f0.rotation, rotationY: f0.rotationY, transformPerspective: 900, opacity: 0 }, s.t0 - 0.02); });
+            for (var ts = s.t0; ts <= s.t1 + 1e-6; ts += step) {
+              var cur = at(ts), want = cur.d >= -0.1 ? "front" : "back";
+              if (want !== side) {
+                tl.set(front, { visibility: want === "front" ? "visible" : "hidden" }, Math.max(0, ts - 0.01));
+                tl.set(back, { visibility: want === "back" ? "visible" : "hidden" }, Math.max(0, ts - 0.01));
+                side = want;
+              }
+              if (ts > s.t0) {
+                var prevT = ts - step;
+                tl.to([front, back], { x: cur.x, y: cur.y, scale: cur.scale, rotation: cur.rotation, rotationY: cur.rotationY, duration: step, ease: "none" }, prevT);
+              }
+            }
+            // spring in, then out
+            tl.to([front, back], { opacity: 1, duration: 0.2 }, popT);
+            tl.to([front, back], { opacity: 0, duration: 0.2 }, s.t1 - 0.25);
+            tl.set([front, back], { visibility: "hidden" }, s.t1);
+          });
+          return;
+        }
+
+        if (layout === "float") {
+          var fcw = (portrait ? 0.34 : 0.26) * W, k = Math.min(3, srcs.length);
+          srcs.slice(0, k).forEach(function (src, i) {
+            var useBehind = o.hasCutout && E.behind;
+            var c = card(useBehind ? E.behind : E.front, src, fcw);
+            c.style.visibility = "hidden"; c.style.left = "0px"; c.style.top = "0px";
+            var sgn = i % 2 === 0 ? 1 : -1, lvl = Math.floor(i / 2);
+            function at(t) {
+              var p = who(t), bob = Math.sin((t - s.t0) * 2.1 + i) * 12 * u;
+              var cx = sgn > 0 ? Math.min(W - SAFE.right - fcw / 2, p.right + fcw * 0.12) : Math.max(SAFE.left + fcw / 2, p.left - fcw * 0.12);
+              var cy = p.top + p.ph * (0.12 + 0.3 * lvl) + (portrait ? 0 : 0) + bob;
+              return { x: cx - fcw / 2, y: Math.max(SAFE.top, cy) , rotation: sgn * 6 - lvl * 3 * sgn };
+            }
+            var f0 = at(s.t0 + i * 0.18);
+            tl.set(c, { visibility: "visible", x: f0.x, y: f0.y, rotation: f0.rotation, scale: 0, opacity: 0 }, s.t0 + i * 0.18);
+            follow(c, s.t0 + i * 0.18, s.t1, at);
+            tl.to(c, { scale: 1, opacity: 1, duration: 0.45, ease: "back.out(1.8)" }, s.t0 + i * 0.18);
+            tl.to(c, { scale: 0, opacity: 0, duration: 0.2, ease: "back.in(2)" }, s.t1 - 0.22);
+            tl.set(c, { visibility: "hidden" }, s.t1);
+          });
+          return;
+        }
+
+        // cards: tilted cards popping in front (the original look)
         srcs.forEach(function (src, i) {
-          var card = el("div", "r-photo", E.front);
-          show(card, s.t0 + i * 0.25, s.t1);
-          var img = el("img", "", card);
+          var cd = el("div", "r-photo", E.front);
+          show(cd, s.t0 + i * 0.25, s.t1);
+          var img = el("img", "", cd);
           img.src = (o.photoBase || "assets/") + src;
           var w = (portrait ? 560 : 420) * u;
-          card.style.width = w + "px";
-          card.style.left = Math.round((W - w) / 2 + (i - (srcs.length - 1) / 2) * 150 * u) + "px";
-          card.style.top = Math.round(SAFE.top + i * 30 * u) + "px";
+          cd.style.width = w + "px";
+          cd.style.left = Math.round((W - w) / 2 + (i - (srcs.length - 1) / 2) * 150 * u) + "px";
+          cd.style.top = Math.round(SAFE.top + i * 30 * u) + "px";
           var rot = i % 2 ? 7 : -6;
-          tl.fromTo(card, { scale: 0.4, rotation: rot * 3, opacity: 0, y: 200 * u }, { scale: 1, rotation: rot, opacity: 1, y: 0, duration: 0.45, ease: "back.out(1.6)" }, s.t0 + i * 0.25);
-          tl.to(card, { y: -40 * u, opacity: 0, duration: 0.2, ease: "power2.in" }, s.t1 - 0.2);
+          tl.fromTo(cd, { scale: 0.4, rotation: rot * 3, opacity: 0, y: 200 * u }, { scale: 1, rotation: rot, opacity: 1, y: 0, duration: 0.45, ease: "back.out(1.6)" }, s.t0 + i * 0.25);
+          tl.to(cd, { y: -40 * u, opacity: 0, duration: 0.2, ease: "power2.in" }, s.t1 - 0.2);
         });
       },
       mono: function (s) {
@@ -348,9 +502,12 @@
       ".r-icon{position:absolute;visibility:hidden}",
       ".r-icon img{display:block;filter:drop-shadow(0 18px 30px rgba(0,0,0,.35))}",
       ".r-photo{position:absolute;visibility:hidden;background:#fff;padding:10px;border-radius:18px;box-shadow:0 30px 60px rgba(0,0,0,.4)}",
+      ".r-bd,.r-full{position:absolute;inset:0;overflow:hidden;visibility:hidden}",
+      ".r-bd:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 40%,rgba(0,0,0,.42) 100%)}",
+      ".r-bdpic{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0}",
       ".r-photo img{display:block;width:100%;border-radius:10px}",
     ].join("\n");
   }
 
-  global.EMVReel = { TYPES: TYPES, build: build, cues: cues, schedule: schedule, frames: frames, css: css };
+  global.EMVReel = { needsBehind: needsBehind, photoLayout: photoLayout, TYPES: TYPES, build: build, cues: cues, schedule: schedule, frames: frames, css: css };
 })(typeof window !== "undefined" ? window : globalThis);

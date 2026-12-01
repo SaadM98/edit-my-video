@@ -62,8 +62,8 @@
       global.EMVReel.build({
         gsap: o.gsap, tl: o.tl, W: D.W, H: D.H, duration: D.duration, words: D.words, joins: D.joins,
         moments: D.moments, punch: D.punch, hasCutout: Boolean(D.hasCutout), headTop: D.headTop, pushSpans: pushSpans,
-        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins, ramps: D.ramps,
-        els: { frame: q("speaker-frame"), push: q("speaker-push"), speaker: q("speaker"), behind: q("behind"), front: q("gfx-front"), caps: [capLayer] },
+        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins, ramps: D.ramps, track: D.track,
+        els: { frame: q("speaker-frame"), push: q("speaker-push"), speaker: q("speaker"), behind: q("behind"), front: q("gfx-front"), back: q("gfx-back"), caps: [capLayer] },
       });
     }
     // Words a graphic already shows are never captioned (no "SOLD" twice).

@@ -37,7 +37,7 @@ const hasCutout = fs.existsSync(subj) && fs.statSync(subj).mtimeMs > fs.statSync
 const behind = Boolean(EMVCaptions.STYLES[picks.style]?.behind);
 if (behind && !hasCutout) throw new Error("Behind You needs the speaker cutout: run cutout.mjs first.");
 // Things that sit behind the speaker beyond the opening title need the whole cutout.
-const behindAll = behind || ["negative", "stack"].includes(picks.style) || moments.some((m) => !m.off && ((m.type === "burst" && m.behind) || (m.type === "icon" && m.behind !== false)));
+const behindAll = behind || ["negative", "stack"].includes(picks.style) || moments.some((m) => EMVReel.needsBehind(m));
 const useCutout = hasCutout && (behindAll || moments.some((m) => m.type === "hook" && !m.off));
 // Disk-lean: Behind You captions need the whole cutout; a hook title only needs its few seconds.
 let cutoutWin = null;
@@ -140,8 +140,9 @@ const extra = [];
 if (flag("--start")) extra.push("--start", flag("--start"));
 if (flag("--end")) extra.push("--end", flag("--end"));
 // Space check: frames are unpacked to disk before rendering (JPEG for video, PNG for the cutout).
-const frames = Math.ceil(D * cut.fps);
-const needGB = (frames * 0.25 + (useCutout ? (behindAll ? frames : (cutoutWin.dur * cut.fps)) * 2.5 : 0)) / 1024 + 1.5;
+const span = flag("--end") ? Math.min(D, Number(flag("--end"))) - Number(flag("--start") || 0) : D; // a test clip only unpacks its own frames
+const frames = Math.ceil(Math.max(1, span) * cut.fps);
+const needGB = (frames * 0.25 + (useCutout ? (behindAll ? frames : Math.min(frames, cutoutWin.dur * cut.fps)) * 2.5 : 0)) / 1024 + 1.5;
 const freeGB = fs.statfsSync(os.tmpdir()).bavail * fs.statfsSync(os.tmpdir()).bsize / 1024 ** 3;
 if (freeGB < needGB) {
   throw new Error(`Not enough free disk space to render: about ${needGB.toFixed(1)} GB needed, ${freeGB.toFixed(1)} GB free. Free up space and try again.`);

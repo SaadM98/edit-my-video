@@ -77,7 +77,7 @@
   }
 
   /** Same rule as compose.mjs: these need the speaker cutout for the whole clip. */
-  function behindAllM(m) { return (m.type === "burst" && m.behind) || (m.type === "icon" && m.behind !== false); }
+  function behindAllM(m) { return EMVReel.needsBehind(m); }
 
   function stopAll() {
     if (clock) { clock.destroy(); clock = null; }

@@ -59,6 +59,32 @@
     luxury: { label: "Luxury", note: "Elegant, for high-end listings", maxWords: 5, maxChars: 30, accent: "#D6B46C" },
   };
 
+  /** The speaker's box over time (8x a second, fractions of the frame) as a lookup in pixels. */
+  function sceneAnchors(opt, w, h) {
+    var tr = (opt.track || []).filter(function (p) { return p && p.cx != null; });
+    var fallbackTop = opt.headTop == null ? 0.2 : opt.headTop;
+    var fb = { cx: 0.5 * w, top: fallbackTop * h, left: 0.3 * w, right: 0.7 * w, bottom: Math.min(0.9, fallbackTop + 0.4) * h };
+    function at(t) {
+      if (!tr.length) return fb;
+      var lo = tr[0], hi = tr[tr.length - 1];
+      if (t <= lo.t) return px(lo);
+      if (t >= hi.t) return px(hi);
+      for (var i = 1; i < tr.length; i++) {
+        if (t <= tr[i].t) {
+          var a = tr[i - 1], b = tr[i];
+          if (b.t - a.t > 0.5) return px(Math.abs(t - a.t) < Math.abs(b.t - t) ? a : b);
+          var u = (t - a.t) / (b.t - a.t || 1), m = {};
+          ["cx", "top", "left", "right", "bottom"].forEach(function (k) { m[k] = a[k] + (b[k] - a[k]) * u; });
+          return px(m);
+        }
+      }
+      return px(hi);
+    }
+    function px(p) { return { cx: p.cx * w, top: p.top * h, left: p.left * w, right: p.right * w, bottom: p.bottom * h }; }
+    return { at: at, has: tr.length > 0, step: tr.length > 1 ? Math.max(0.1, tr[1].t - tr[0].t) : 0.125 };
+  }
+
+
   var TRAIL = /[.,;:]+$/;
   var EMPH = /[0-9$%]/;
 
@@ -225,31 +251,6 @@
 
 
     // ---- in the scene: words anchored to the speaker -------------------------------------
-    /** The speaker's box over time (8x a second, fractions of the frame) as a lookup in pixels. */
-    function sceneAnchors(opt, w, h) {
-      var tr = (opt.track || []).filter(function (p) { return p && p.cx != null; });
-      var fallbackTop = opt.headTop == null ? 0.2 : opt.headTop;
-      var fb = { cx: 0.5 * w, top: fallbackTop * h, left: 0.3 * w, right: 0.7 * w, bottom: Math.min(0.9, fallbackTop + 0.4) * h };
-      function at(t) {
-        if (!tr.length) return fb;
-        var lo = tr[0], hi = tr[tr.length - 1];
-        if (t <= lo.t) return px(lo);
-        if (t >= hi.t) return px(hi);
-        for (var i = 1; i < tr.length; i++) {
-          if (t <= tr[i].t) {
-            var a = tr[i - 1], b = tr[i];
-            if (b.t - a.t > 0.5) return px(Math.abs(t - a.t) < Math.abs(b.t - t) ? a : b);
-            var u = (t - a.t) / (b.t - a.t || 1), m = {};
-            ["cx", "top", "left", "right", "bottom"].forEach(function (k) { m[k] = a[k] + (b[k] - a[k]) * u; });
-            return px(m);
-          }
-        }
-        return px(hi);
-      }
-      function px(p) { return { cx: p.cx * w, top: p.top * h, left: p.left * w, right: p.right * w, bottom: p.bottom * h }; }
-      return { at: at, has: tr.length > 0, step: tr.length > 1 ? Math.max(0.1, tr[1].t - tr[0].t) : 0.125 };
-    }
-
     /**
      * One caption group, sitting IN the scene next to the speaker: tucked behind the top of the head,
      * or beside it (partly behind the shoulder). It follows them frame by frame, so it is locked to the person,
@@ -489,7 +490,7 @@
   }
 
   global.EMVCaptions = {
-    STYLES: STYLES, build: build, groupWords: groupWords, css: css,
+    STYLES: STYLES, anchors: sceneAnchors, build: build, groupWords: groupWords, css: css,
     fontFaceCSS: fontFaceCSS, loadFonts: loadFonts, FONTS: FONTS,
   };
 })(typeof window !== "undefined" ? window : globalThis);

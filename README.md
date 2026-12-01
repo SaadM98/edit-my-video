@@ -3,7 +3,8 @@
 Free, local AI editor for talking-to-camera clips (made for real estate agents' Reels).
 Drop in a 15 s – 2 min clip → pauses, ums and retakes cut → captions, motion graphics,
 a camera that zooms in and follows the speaker, captions that sit around the speaker in the scene,
-speed ramps on silent walk-arounds, punch-in zooms and sound effects → a post-ready 1080×1920 MP4. Claude Code drives it
+speed ramps on silent walk-arounds, listing photos that float, orbit or fill the screen around the agent
+(never cutting away), punch-in zooms and sound effects → a post-ready 1080×1920 MP4. Claude Code drives it
 (see `SKILL.md`); you pick the looks on a local preview page.
 
 Nothing leaves your computer. The only cost is your Claude subscription.

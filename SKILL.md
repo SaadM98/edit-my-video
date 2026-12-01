@@ -28,7 +28,11 @@ git -C $T pull --ff-only -q 2>/dev/null || true   # get the latest version (sile
 ```bash
 P=$(node $T/scripts/new.mjs "<clip1>" ["<clip2>" …] "<short-name>" | grep "/Video Edits/")
 # Several clips of the same home (front, kitchen, …): pass them in the order to show (ask the user
-# to confirm the order). They are joined into one video with a whip transition at each join.
+# to confirm the order; `node $T/scripts/peek.mjs clip1 clip2 …` makes a contact sheet to look at and
+# decide it: street → front door → main floor → kitchen → bedrooms → backyard). They are joined into
+# one video with a whip transition at each join.
+# Photos the agent wants shown: pass them too (jpg/png/webp/heic). They are copied to $P/photos/1.jpg,
+# 2.jpg … and never cut away from the agent (see "What kind of video" below). It prints FORMAT …
 # Virtual camera: the speaker is found in every clip (local model) and the frame zooms in and pans
 # to keep them framed, easing smoothly as they walk or come closer (zoom is capped so it stays sharp:
 # ~2.6x on 4K, less on small files). Clips with nobody on camera (home tours) are detected with Apple's
@@ -36,6 +40,33 @@ P=$(node $T/scripts/new.mjs "<clip1>" ["<clip2>" …] "<short-name>" | grep "/Vi
 # say so and re-run with --no-zoom.
 node $T/scripts/transcribe.mjs "$P"     # ~10 s per 2 min of video
 ```
+
+## 1b. What kind of video is this? Decides the whole treatment
+
+Every video is different — never run one blueprint. `new.mjs` prints `FORMAT talking-head | tour | mixed`
+(and writes it, plus the photo list, to `project.json`). Look at the clips too, then follow the matching plan:
+
+| format | what it is | treatment |
+|---|---|---|
+| **talking-head** | the agent on camera, nothing else | tracked zoom, captions **In the scene** (default), cuts for pauses/retakes, reel moments (bursts, icons, strike…) on the key lines, auto camera changes. No speed ramps. |
+| **talking-head + photos** | the agent on camera plus photos they gave | Photos NEVER cut away from the agent: they live in the scene (below). Everything else as talking-head. |
+| **tour** | home clips only (silent or voice-over) | order the clips (`peek.mjs`), join them, **speed-ramp** the silent ones (automatic), room-name bursts ("~huge|*FOYER*"), whip transitions, sfx. Skip the cutout (nobody to cut out); captions `kinetic`/`duo` if there is a voice-over. |
+| **mixed** | agent clips + home clips | agent clips get the talking-head treatment (tracked zoom, scene captions), house clips get the tour treatment (ramps), whips at every join, in the right order. |
+
+**Photos** (`moments.json`, type `photo`, `src` = list from `$P/photos/`, `at`/`until` = word ids, placed where the
+agent is talking about what the photo shows: read the transcript AND look at each photo to match them; keep them in
+the order spoken). `layout`:
+- `float` — cards hover beside the agent, tucked behind their shoulders, bobbing; default for 1 photo.
+- `orbit` — cards circle around the agent in 3D, passing behind them and in front; default for 2–6 photos.
+- `backdrop` — the photo fills the frame BEHIND the agent with a slow push-in (a hero shot).
+- `full` — the photo takes the whole screen and the agent shrinks to a bubble in the corner and keeps talking (listing shots while they describe the home).
+- `cards` — tilted cards popping in front (used automatically when there is no cutout).
+`float`/`orbit`/`backdrop` need the cutout (`cutout.mjs`). Vary layouts through a video; 2–4 photo moments, not more.
+
+**One world, not stickers.** Everything should feel shot in the same place: words tucked behind the speaker and
+moving with them, photos orbiting or standing behind them, ramps with a whoosh and a landing thump, one theme and
+one accent colour (the brand colour) through the whole video, never two big things at once, and only facts the
+speaker actually said.
 
 ## 2. Ask what this video should get — every time
 
