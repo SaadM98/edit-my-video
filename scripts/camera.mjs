@@ -100,7 +100,7 @@ export function planCamera(samples, info, duration) {
   // Median of the nearby measurements (kills single-frame glitches), then a smooth path.
   // Look-ahead smoothing is fine: this is offline.
   const n = Math.max(2, Math.ceil(duration * GRID));
-  const raw = { z: [], cx: [], top: [] };
+  const raw = { z: [], cx: [], top: [], h: [] };
   for (let i = 0; i < n; i++) {
     const t = Math.min(duration, i / GRID);
     const near = pts.filter((p) => Math.abs(p.t - t) <= 0.5);
@@ -110,16 +110,20 @@ export function planCamera(samples, info, duration) {
     raw.z.push(Math.log(baseCh / ch));
     raw.cx.push(pick("cx"));
     raw.top.push(pick("top"));
+    raw.h.push(h);
   }
   const sig = (s) => Math.max(1, s * GRID);
   const z = gauss(raw.z, sig(0.9)).map(Math.exp);
-  const cx = gauss(raw.cx, sig(0.7)), top = gauss(raw.top, sig(0.7));
+  const cx = gauss(raw.cx, sig(0.7)), top = gauss(raw.top, sig(0.7)), hs = gauss(raw.h, sig(0.9));
   const s0 = OUT_W / baseCw;
   const path = [];
   for (let i = 0; i < n; i++) {
     const zi = z[i], ch = baseCh / zi, cw = baseCw / zi;
     const x = Math.max(0, Math.min(info.width - cw, cx[i] - cw / 2));
-    const y = Math.max(0, Math.min(info.height - ch, top[i] - HEAD_ROOM * ch));
+    // Centre the person up and down. When they fill the frame (close-up) that leaves HEAD_ROOM above the head;
+    // when the zoom is capped and they are small, they sit in the middle instead of high up.
+    const hr = Math.max(HEAD_ROOM, Math.min(0.5, (1 - Math.min(1, hs[i] / ch)) / 2));
+    const y = Math.max(0, Math.min(info.height - ch, top[i] - hr * ch));
     path.push({ t: i / GRID, z: zi, X: x * s0 * zi, Y: y * s0 * zi, Wf: info.width * s0 * zi, Hf: info.height * s0 * zi });
   }
   return { path, zMax, zMean: +(path.reduce((s, p) => s + p.z, 0) / path.length).toFixed(2), zPeak: +Math.max(...path.map((p) => p.z)).toFixed(2) };

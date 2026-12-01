@@ -1,6 +1,6 @@
 ---
 name: edit-my-video
-description: Turn a talking-to-camera clip, home-tour clips or a video with photos (agents, creators, anyone) into a post-ready 9:16 Reel/TikTok/Short — gentle cuts (long pauses, retakes), a camera that zooms in and follows the speaker, captions that sit around the speaker in the scene, speed ramps on walk-arounds, optional designed motion graphics and sound effects, with a preview page to pick looks. Free and local (Parakeet/whisper.cpp, ffmpeg, HyperFrames). Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
+description: Turn a talking-to-camera clip, home-tour clips or a video with photos (agents, creators, anyone) into a post-ready 9:16 Reel/TikTok/Short — gentle cuts (long pauses, retakes), an optional camera that zooms in and keeps the speaker centred, captions that sit around the speaker in the scene, speed ramps on walk-arounds, optional designed motion graphics and sound effects, with a preview page to pick looks. Free and local (Parakeet/whisper.cpp, ffmpeg, HyperFrames). Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
 ---
 
 # Edit my video
@@ -40,11 +40,10 @@ P=$(node $T/scripts/new.mjs "<clip1>" ["<clip2>" …] "<short-name>" | grep "/Vi
 # one video with a whip transition at each join.
 # Photos the agent wants shown: pass them too (jpg/png/webp/heic). They are copied to $P/photos/1.jpg,
 # 2.jpg … and never cut away from the agent (see "What kind of video" below). It prints FORMAT …
-# Virtual camera: the speaker is found in every clip (local model) and the frame zooms in and pans
-# to keep them framed, easing smoothly as they walk or come closer (zoom is capped so it stays sharp:
-# ~2.6x on 4K, less on small files). Clips with nobody on camera (home tours) are detected with Apple's
-# Vision framework and left wide, no zoom. --no-zoom turns the camera off. If a clip is mis-detected,
-# say so and re-run with --no-zoom.
+# Camera: by default every clip keeps its ORIGINAL framing. The person can switch on "Follow & zoom" in the
+# page's Style step (the camera finds the speaker, zooms in and keeps them centred, easing as they move; zoom is
+# capped so it stays sharp, ~2.6x on 4K, less on small files). Never turn it on for them. Clips with nobody on
+# camera (home tours) are detected (Apple Vision) and never zoomed. `new.mjs … --follow` is what the page runs.
 node $T/scripts/transcribe.mjs "$P"     # ~10 s per 2 min of video
 ```
 

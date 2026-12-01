@@ -9,7 +9,7 @@
     ["captions", "Captions", "Word-by-word captions, placed clear of the app buttons."],
     ["graphics", "Light graphics", "Opening title, name tag, info cards when you mention key points."],
     ["fullscreen", "Full-screen moments", "You shrink into a corner while a designed slide takes over."],
-    ["zoom", "Zoom at cuts", "Subtle punch-ins that hide the jumps between cuts."],
+    ["zoom", "Punch-in zooms", "Quick zoom-ins between sentences that make one shot feel multi-angle."],
     ["sfx", "Sound effects", "Quiet whooshes and clicks under the graphics."],
     ["audio", "Clean up my audio", "Lightly reduces background noise and makes your voice clearer. Stays natural."],
     ["ramps", "Speed ramps on silent footage", "Fast-forwards quiet walk-arounds, then eases back to normal speed."],
@@ -306,6 +306,7 @@
   function viewChoose() {
     var f = feat();
     var cur = local.format || S.picks.format || suggestedFormat(), sug = suggestedFormat();
+    var camNow = local.camera || (S.meta && S.meta.camera) || "off";
     $("view").innerHTML = '<h1>What kind of video is this?</h1><p class="sub">Pick the look that fits. Nothing is made until you export at the end.</p>' +
       '<div class="formats">' + FORMATS.map(function (x) {
         var off = x.needsPhotos && !(S.photos || []).length;
@@ -314,6 +315,8 @@
           (x.id === sug ? '<span class="tag">Suggested for your clips</span>' : "") + "<small>" + x.desc + "</small>" +
           (off ? '<small class="warn">No photos added yet. Tell Claude your photos and they appear here.</small>' : "") + "</div></button>";
       }).join("") + "</div>" +
+      '<div class="card cam"><div><b>Camera</b><small>Original framing keeps your shot exactly as you filmed it. Follow &amp; zoom moves in on the speaker and keeps them centred.</small></div>' +
+      '<div class="seg" id="cam"><button data-cam="off" class="' + (camNow === "off" ? "on" : "") + '">Original framing</button><button data-cam="follow" class="' + (camNow === "follow" ? "on" : "") + '">Follow &amp; zoom</button></div></div>' +
       '<details class="card tune"><summary><b>Fine-tune</b> <small style="color:var(--muted)">switch any part on or off</small></summary><div style="margin-top:8px">' +
       FEATURES.map(function (x) {
         return '<label class="toggle"><input type="checkbox" data-f="' + x[0] + '"' + (f[x[0]] ? " checked" : "") + '> <span><b>' + x[1] +
@@ -330,6 +333,9 @@
     all("[data-f]").forEach(function (cb) {
       cb.onchange = function () { local.features = Object.assign({}, feat()); local.features[cb.dataset.f] = cb.checked; nav(); };
     });
+    all("[data-cam]").forEach(function (b) {
+      b.onclick = function () { local.camera = b.dataset.cam; all("[data-cam]").forEach(function (x) { x.classList.toggle("on", x === b); }); };
+    });
     setBar("Format: 9:16 for Reels, TikTok and Shorts.", "Continue →", function () {
       var f2 = feat();
       var pace = S.edit && S.edit.pace;
@@ -340,8 +346,15 @@
       var audioChanged = prev.audio !== f2.audio && !(prev.audio === undefined && f2.audio);
       var rampsChanged = (prev.ramps !== false) !== (f2.ramps !== false);
       if (!local.format) local.format = cur;
+      var cameraChanged = (local.camera || camNow) !== ((S.meta && S.meta.camera) || "off");
       var keys = ["features", "format"].concat(local.style !== undefined ? ["style"] : []);
       savePicks(keys).then(function () {
+        if (cameraChanged) {
+          // New framing: redo it from the original clips (the words, cuts and photos stay), then re-cut.
+          return api("/api/camera", { on: (local.camera || camNow) === "follow" }).then(function () {
+            waitFor("camera", (local.camera || camNow) === "follow" ? "Zooming in and following you…" : "Putting your original framing back…", function () { delete local.camera; load().then(function () { go(nextAfter("choose")); }); });
+          });
+        }
         if (wantPace !== pace || audioChanged || rampsChanged) {
           return api("/api/cuts", { off: (S.edit && S.edit.off) || [], pace: wantPace }).then(function () {
             waitFor("cut", "Getting your video ready…", function () { load().then(function () { go(nextAfter("choose")); }); });

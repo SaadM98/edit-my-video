@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Start an edit from one clip or several clips of the same home (in order):
-//   node new.mjs <clip1> [clip2 ...] [photo1 photo2 ...] [name] [--no-zoom]
+//   node new.mjs <clip1> [clip2 ...] [photo1 photo2 ...] [name] [--follow]
 // Creates ~/Movies/Video Edits/<name>/ with source.mp4: every clip framed for a
-// 1080x1920 reel (auto zoom-in when the person is small in the shot) and joined
-// in order. project.json lists each clip and where it starts. The camera finds the person and
-// follows them with a smooth zoom + pan (--no-zoom keeps a centred crop).
+// 1080x1920 reel and joined in order. project.json lists each clip and where it starts.
+// By default every clip keeps its ORIGINAL framing (the middle 9:16 of the shot). With --follow the camera
+// finds the person and follows them with a smooth zoom + pan that keeps them centred.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,8 +13,8 @@ import { EDITS_DIR, probe, run, writeJSON } from "./lib.mjs";
 import { cameraFilter, personPresent, planCamera, trackPerson } from "./camera.mjs";
 
 const args = process.argv.slice(2);
-const noZoom = args.includes("--no-zoom");
-const rest = args.filter((a) => a !== "--no-zoom");
+const follow = args.includes("--follow");
+const rest = args.filter((a) => a !== "--follow" && a !== "--no-zoom");
 const files = rest.filter((a) => fs.existsSync(a) && fs.statSync(a).isFile()).map((a) => path.resolve(a));
 // Photos the agent wants shown (listing photos, rooms): they go around/over the agent, never cutting away.
 const IMG = /\.(jpe?g|png|webp|heic|heif)$/i;
@@ -22,7 +22,7 @@ const clips = files.filter((f) => !IMG.test(f));
 const photoFiles = files.filter((f) => IMG.test(f));
 const nameArg = rest.find((a) => !files.includes(path.resolve(a)));
 if (!clips.length) {
-  console.error("Usage: node new.mjs <clip1> [clip2 ...] [photo1 photo2 ...] [name] [--no-zoom]");
+  console.error("Usage: node new.mjs <clip1> [clip2 ...] [photo1 photo2 ...] [name] [--follow]");
   process.exit(1);
 }
 const base = (nameArg || path.basename(clips[0], path.extname(clips[0])))
@@ -34,13 +34,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "emv-new-"));
 const OUT_W = 1080, OUT_H = 1920, FPS = 30;
 const plan = clips.map((file, i) => {
   const info = probe(file);
-  // Find the person, then plan a smooth zoom + pan that follows them (null = nobody found: centred crop).
-  // Footage with nobody in it (a home tour) is left alone: no zoom, no following a tree.
-  const present = noZoom ? false : personPresent(file, info, tmp, `c${i}`);
-  const cam = noZoom || present === false ? null : planCamera(trackPerson(file, info, tmp, `c${i}`), info, info.duration);
+  // Is anyone on camera? (decides the video kind). Only with --follow does the camera zoom and follow them.
+  // Footage with nobody in it (a home tour) is never zoomed: no following a tree.
+  const present = personPresent(file, info, tmp, `c${i}`);
+  const cam = follow && present !== false ? planCamera(cachedTrack(file, info, i), info, info.duration) : null;
   console.log(`clip ${i + 1}: ${path.basename(file)} ${info.width}x${info.height} ${info.duration.toFixed(1)}s` +
     (cam ? `  → camera follows the speaker (zoom ${cam.zMean}x average, ${cam.zPeak}x peak)` : present === false ? "  → nobody on camera: kept as wide footage" : "") + (info.hasAudio ? "" : "  WARNING: no audio"));
-  return { file, info, cam, person: noZoom ? null : present !== false };
+  return { file, info, cam, person: present !== false };
 });
 
 // Frame + join. Each clip: the camera follows the speaker (zoom + pan) at 1080x1920, 30 fps, 48 kHz.
@@ -60,8 +60,11 @@ run("ffmpeg", ["-v", "error", "-y", ...inputs, "-filter_complex", parts.join(";"
 fs.renameSync(partial, src);
 fs.rmSync(tmp, { recursive: true, force: true });
 
-// Photos: copied into the project as photos/1.jpg, 2.jpg ... (HEIC converted), at most 1600 px wide.
-const photos = [];
+// Photos: kept from before when re-framing; otherwise copied into the project as photos/1.jpg, 2.jpg ... (HEIC converted), at most 1600 px wide.
+let photos = [];
+if (!photoFiles.length && fs.existsSync(path.join(root, "project.json"))) {
+  try { photos = JSON.parse(fs.readFileSync(path.join(root, "project.json"), "utf8")).photos || []; } catch { photos = []; }
+}
 if (photoFiles.length) fs.mkdirSync(path.join(root, "photos"), { recursive: true });
 photoFiles.forEach((f, i) => {
   const out = path.join(root, "photos", `${i + 1}.jpg`);
@@ -78,12 +81,22 @@ const format = withPerson === plan.length ? "talking-head" : withPerson === 0 ? 
 let t = 0;
 const clipList = plan.map((c) => { const e = { file: c.file, start: +t.toFixed(3), duration: +c.info.duration.toFixed(3), zoom: c.cam ? c.cam.zMean : 1, track: Boolean(c.cam), person: c.person }; t += c.info.duration; return e; });
 const info = probe(src);
-writeJSON(path.join(root, "project.json"), { name: base, source: src, clips: clipList, format, photos, created: new Date().toISOString(), ...info });
+writeJSON(path.join(root, "project.json"), { name: base, source: src, clips: clipList, format, photos, camera: follow ? "follow" : "off", created: new Date().toISOString(), ...info });
 console.log(root);
 console.log(`${clips.length} clip${clips.length > 1 ? "s" : ""}${photos.length ? ` + ${photos.length} photo${photos.length > 1 ? "s" : ""}` : ""} → ${info.width}x${info.height} ${info.duration.toFixed(1)}s`);
 console.log(`FORMAT ${format}${photos.length ? " + photos" : ""}`);
 
-/** No person found (or --no-zoom): the middle 9:16 of the frame. */
+/** The person-tracking pass is the slow part: remember it per clip so switching the camera on and off is quick. */
+function cachedTrack(file, info, i) {
+  const cacheFile = path.join(root, "track-cache.json");
+  let cache = {};
+  try { cache = JSON.parse(fs.readFileSync(cacheFile, "utf8")); } catch { cache = {}; }
+  const st = fs.statSync(file), key = `${file}|${st.size}|${Math.round(st.mtimeMs)}`;
+  if (!cache[key]) { cache[key] = trackPerson(file, info, tmp, `c${i}`); fs.writeFileSync(cacheFile, JSON.stringify(cache)); }
+  return cache[key];
+}
+
+/** No person found (or the camera is off): the middle 9:16 of the frame. */
 function staticFilter(info) {
   let ch = Math.min(info.height, (info.width * 16) / 9);
   ch = Math.round(ch / 2) * 2;

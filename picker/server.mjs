@@ -79,6 +79,7 @@ const readBody = (req) => new Promise((resolve, reject) => {
 });
 
 function state() {
+  const meta = readJSON(P.f("project.json"), P.meta); // re-read: re-framing rewrites it while the page is open
   const mt = (f) => (fs.existsSync(P.f(f)) ? fs.statSync(P.f(f)).mtimeMs : 0);
   const cut = readJSON(P.f("words-cut.json"), null);
   const sc = cut ? sceneSetup(P) : null;
@@ -86,13 +87,13 @@ function state() {
   const manifest = sfxDir ? readJSON(path.join(sfxDir, "manifest.json"), {}) : {};
   return {
     name: P.meta.name,
-    meta: P.meta,
+    meta,
     edit: readJSON(P.f("edit.json"), null),
     cut,
     picks: sc ? sc.picks : readJSON(P.f("picks.json"), {}),
     scene: sc && { W: sc.W, H: sc.H, pos: sc.pos, framing: sc.framing, brand: sc.brand, moments: sc.moments },
-    format: P.meta.format || null,
-    photos: P.meta.photos || [],
+    format: meta.format || null,
+    photos: meta.photos || [],
     post: fs.existsSync(P.f("post.txt")) ? fs.readFileSync(P.f("post.txt"), "utf8") : "",
     delivered: readJSON(P.f("delivered.json"), null),
     folders: ["Downloads", "Desktop", "Movies", "Documents"].map((n) => ({ label: n, path: path.join(os.homedir(), n) })).filter((f) => fs.existsSync(f.path)),
@@ -145,6 +146,11 @@ const server = http.createServer(async (req, res) => {
           if (m && m.type === "photo" && e.field === "layout" && LAYOUTS.includes(e.value)) m.layout = e.value;
         }
         writeJSON(P.f("moments.json"), file);
+        return send(res, 200, { ok: true });
+      }
+      if (p === "/api/camera") {
+        // Camera on (follow and zoom) or off (original framing): re-frames from the original clips, then re-cuts.
+        startJob("camera", [["reframe.mjs", body.on ? "follow" : "off"], ["render-cut.mjs"]]);
         return send(res, 200, { ok: true });
       }
       if (p === "/api/cutout") { startJob("cutout", [["cutout.mjs"]]); return send(res, 200, { ok: true }); }
