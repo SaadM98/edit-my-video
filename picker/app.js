@@ -61,8 +61,28 @@
   function fmt(t) { t = Math.max(0, t || 0); var m = Math.floor(t / 60), s = Math.floor(t - m * 60); return m + ":" + (s < 10 ? "0" : "") + s; }
   function api(path, body) {
     return fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {})
-      .then(function (r) { return r.json(); });
+      .then(function (r) { online(); return r.json(); }, function (e) { offline(); throw e; });
   }
+  // If the page's server is not answering, SAY so (and keep trying) instead of leaving buttons that seem dead.
+  var lost = false, retry = null;
+  function offline() {
+    if (lost) return;
+    lost = true;
+    var b = document.createElement("div");
+    b.id = "lost";
+    b.innerHTML = "<b>Lost connection to the editor.</b> It may have been closed. Trying to reconnect…<br><small>If this stays, ask Claude to open the editor again — your choices are saved.</small>";
+    document.body.appendChild(b);
+    retry = setInterval(function () { fetch("/api/state").then(function (r) { if (r.ok) online(); }, function () {}); }, 2000);
+    restoreBar();
+  }
+  function online() {
+    if (!lost) return;
+    lost = false;
+    clearInterval(retry);
+    var b = $("lost"); if (b) b.remove();
+    restoreBar();
+  }
+  window.addEventListener("unhandledrejection", function (e) { if (e.reason && /fetch/i.test(String(e.reason.message || e.reason))) { offline(); e.preventDefault(); } });
   function load() { return api("/api/state").then(function (s) { S = s; return s; }); }
   function src(file, key) { return "/p/" + file + "?v=" + Math.round(S.files[key] || 0); }
   function pick(k) { return local[k] !== undefined ? local[k] : S.picks[k]; }
@@ -86,10 +106,19 @@
     if (poller) { clearInterval(poller); poller = null; }
   }
 
+  var lastBar = null;
+  function restoreBar() { if (lastBar) setBar.apply(null, lastBar); }
   function setBar(note, label, onClick, disabled) {
+    lastBar = [note, label, onClick, disabled];
     $("bar").innerHTML = '<div class="note">' + (note || "") + "</div>" +
       (label ? '<button class="primary" id="go"' + (disabled ? " disabled" : "") + ">" + label + "</button>" : "");
-    if (label && onClick && !disabled) $("go").onclick = onClick;
+    if (label && onClick && !disabled) {
+      $("go").onclick = function () {
+        // Show that the click was received straight away.
+        var b = $("go"); b.disabled = true; b.textContent = "One moment…";
+        try { onClick(); } catch (e) { restoreBar(); throw e; }
+      };
+    }
   }
 
   function nav() {
@@ -452,12 +481,16 @@
   }
   function waitFor(job, label, done) {
     setBar("<span>" + label + '</span><div class="progress" style="width:240px;display:inline-block;vertical-align:middle;margin:0 0 0 12px"><i></i></div>', "Working…", null, true);
+    var busy = document.createElement("div");
+    busy.id = "busy";
+    busy.innerHTML = '<div class="spin"></div><b>' + label + "</b><small>This can take a minute for longer videos.</small>";
+    document.body.appendChild(busy);
     if (poller) clearInterval(poller);
     poller = setInterval(function () {
       load().then(function () {
         var j = S.jobs[job];
-        if (j && j.state !== "running") { clearInterval(poller); poller = null; done(); }
-      });
+        if (j && j.state !== "running") { clearInterval(poller); poller = null; busy.remove(); if (j.state === "error") alert("Something went wrong preparing your video:\n\n" + String(j.log || "").slice(-400)); done(); }
+      }, function () { /* offline banner is shown by api() */ });
     }, 1000);
   }
 

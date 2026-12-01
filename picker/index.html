@@ -145,6 +145,11 @@ details.tune summary { cursor: pointer; list-style: none; }
 .lay button { background: var(--panel2); border: 1px solid var(--line2); border-radius: 7px; padding: 3px 9px; font-size: 12px; color: var(--muted); }
 .lay button.on { border-color: var(--go); color: var(--text); }
 #post { width: 100%; margin: 10px 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; padding: 10px; font: inherit; font-size: 13px; resize: vertical; }
+#lost { position: fixed; top: 70px; left: 50%; transform: translateX(-50%); z-index: 30; background: #3a1d12; border: 1px solid #ff7a3d; color: #ffd8c4; padding: 12px 18px; border-radius: 12px; text-align: center; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+#busy { position: fixed; inset: 60px 0 70px; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(10,10,11,.78); backdrop-filter: blur(4px); }
+#busy small { color: var(--muted); }
+.spin { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.15); border-top-color: var(--go); animation: sp 0.9s linear infinite; }
+@keyframes sp { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>

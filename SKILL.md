@@ -175,9 +175,11 @@ safe area automatically.
 ## 6. Open the page, then stop
 
 ```bash
-node $T/picker/server.mjs "$P" 4777 &     # background
-open http://localhost:4777                 # Claude desktop: open it in the preview pane instead
+node $T/scripts/open.mjs "$P"     # starts the page on its own (keeps running if the chat closes), opens the browser, prints the address
 ```
+
+(Claude desktop: add `--no-open` and open the printed address in the preview pane instead.) If the person says buttons
+do nothing, the page's server stopped: run the same command again — their choices are saved.
 
 The person goes through: **Style** (pick the kind of video; fine-tune switches) → **Cuts** → **Text** (click any
 misheard word to fix it) → **Captions** (looks side by side, colour) → **Extras** (theme, graphics on/off, photo
