@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import os from "node:os";
 import { TOOL_DIR, findSfxDir, project, readJSON, sceneSetup, writeJSON } from "../scripts/lib.mjs";
 
 const P = project(process.argv[2]);
@@ -90,6 +91,11 @@ function state() {
     cut,
     picks: sc ? sc.picks : readJSON(P.f("picks.json"), {}),
     scene: sc && { W: sc.W, H: sc.H, pos: sc.pos, framing: sc.framing, brand: sc.brand, moments: sc.moments },
+    format: P.meta.format || null,
+    photos: P.meta.photos || [],
+    post: fs.existsSync(P.f("post.txt")) ? fs.readFileSync(P.f("post.txt"), "utf8") : "",
+    delivered: readJSON(P.f("delivered.json"), null),
+    folders: ["Downloads", "Desktop", "Movies", "Documents"].map((n) => ({ label: n, path: path.join(os.homedir(), n) })).filter((f) => fs.existsSync(f.path)),
     sfx: Object.fromEntries(Object.entries(manifest).map(([k, v]) => [k, v.file])),
     files: {
       cut: mt("cut.mp4"),
@@ -122,7 +128,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (p === "/api/picks") {
-        const allowed = ["style", "accent", "punch", "canvas", "theme", "gfxAccent", "sfx", "momentsOff", "features", "fixes"];
+        const allowed = ["style", "accent", "punch", "canvas", "theme", "gfxAccent", "sfx", "momentsOff", "features", "fixes", "format"];
         const next = { ...readJSON(P.f("picks.json"), {}) };
         for (const k of allowed) if (k in body) next[k] = body[k];
         writeJSON(P.f("picks.json"), next);
@@ -131,18 +137,39 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/moments") {
         // Edit the words inside graphics: [{ id, field, value }]
         const FIELDS = ["text", "title", "label", "place", "sub", "value", "tag", "address"];
+        const LAYOUTS = ["float", "orbit", "backdrop", "full", "cards"];
         const file = readJSON(P.f("moments.json"), { moments: [] });
         for (const e of Array.isArray(body.edits) ? body.edits : []) {
           const m = file.moments.find((x) => x.id === e.id);
           if (m && FIELDS.includes(e.field) && typeof e.value === "string") m[e.field] = e.value.slice(0, 200);
+          if (m && m.type === "photo" && e.field === "layout" && LAYOUTS.includes(e.value)) m.layout = e.value;
         }
         writeJSON(P.f("moments.json"), file);
         return send(res, 200, { ok: true });
       }
       if (p === "/api/cutout") { startJob("cutout", [["cutout.mjs"]]); return send(res, 200, { ok: true }); }
-      if (p === "/api/export") { startJob("export", [["compose.mjs"]]); return send(res, 200, { ok: true }); }
+      if (p === "/api/folder") {
+        // The system "choose a folder" window (macOS), so the person picks where the video goes.
+        const out = await new Promise((resolve) => {
+          const ch = spawn("osascript", ["-e", 'POSIX path of (choose folder with prompt "Where should your video be saved?")']);
+          let o = "";
+          ch.stdout.on("data", (d) => { o += d; });
+          ch.on("error", () => resolve(""));
+          ch.on("close", () => resolve(o.trim()));
+        });
+        return send(res, 200, out ? { path: out.replace(/\/$/, "") } : { cancelled: true });
+      }
+      if (p === "/api/export") {
+        // Nothing leaves the project folder until this is called from the Export button, with a folder and a name.
+        const dir = String(body.dir || "");
+        if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return send(res, 400, { error: "Choose a folder first." });
+        const fresh = fs.existsSync(P.f("final.mp4")) && body.reuse === true;
+        startJob("export", [...(fresh ? [] : [["compose.mjs"]]), ["deliver.mjs", dir, String(body.name || P.meta.name)]]);
+        return send(res, 200, { ok: true });
+      }
       if (p === "/api/reveal") {
-        if (fs.existsSync(P.f("final.mp4"))) spawn("open", ["-R", P.f("final.mp4")]);
+        const d = readJSON(P.f("delivered.json"), null);
+        if (d && fs.existsSync(d.path)) spawn("open", ["-R", d.path]);
         return send(res, 200, { ok: true });
       }
     }

@@ -15,7 +15,9 @@ ok "macOS on Apple silicon, ${FREE_GB} GB free"
 
 step "2/6 Homebrew tools (ffmpeg, Node, uv)"
 if ! command -v brew >/dev/null; then
-  echo "Homebrew is required. Install it from https://brew.sh then run this again."; exit 1
+  echo "  Homebrew is missing; installing it (your Mac password may be asked once)…"
+  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || { echo "Homebrew could not be installed. Install it from https://brew.sh then run this again."; exit 1; }
+  for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && eval "$("$b" shellenv)"; done
 fi
 for p in ffmpeg node uv; do
   if brew list --versions "$p" >/dev/null 2>&1; then ok "$p"; else brew install "$p"; fi
@@ -49,6 +51,6 @@ step "6/6 Quick self-test"
 PATH="/opt/homebrew/bin:$PATH" node -e "import('$T/scripts/lib.mjs').then(m=>{m.hyperframesEnv();console.log('  ✓ tool loads, Node 22+ found')})"
 ffmpeg -hide_banner -filters 2>/dev/null | grep -q " afftdn " && ok "ffmpeg audio filters available"
 
-printf "\n\033[1mDone.\033[0m Open Claude Code or Codex and say: \"edit this video: <path to your clip>\".\n"
-printf "The first time, Claude asks for your name, brokerage, phone and brand colour.\n"
-printf "Updates: Claude pulls the latest version automatically each time you edit.\n"
+printf "\n\033[1mDone.\033[0m Open Claude Code or Codex and say: \"edit my video\" with your clip.\n"
+printf "A page opens: pick the kind of video, go through the steps, choose where to save, press Export.\n"
+printf "Updates: the skill pulls the latest version automatically each time you edit.\n"

@@ -1,6 +1,6 @@
 ---
 name: edit-my-video
-description: Turn a talking-to-camera clip (real estate agents, creators) into a post-ready 9:16 Reel/TikTok/Short — gentle cuts (long pauses, retakes), a camera that zooms in and follows the speaker, captions that sit around the speaker in the scene, speed ramps on walk-arounds, optional designed motion graphics and sound effects, with a preview page to pick looks. Free and local (Parakeet/whisper.cpp, ffmpeg, HyperFrames). Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
+description: Turn a talking-to-camera clip, home-tour clips or a video with photos (agents, creators, anyone) into a post-ready 9:16 Reel/TikTok/Short — gentle cuts (long pauses, retakes), a camera that zooms in and follows the speaker, captions that sit around the speaker in the scene, speed ramps on walk-arounds, optional designed motion graphics and sound effects, with a preview page to pick looks. Free and local (Parakeet/whisper.cpp, ffmpeg, HyperFrames). Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
 ---
 
 # Edit my video
@@ -9,6 +9,16 @@ Tool folder: `~/Developer/edit-my-video` (`scripts/`, `engine/`, `picker/`).
 One project folder per video: `~/Movies/Video Edits/<name>/`.
 Everything runs on this computer, free. Never send the video anywhere.
 
+## The golden rule: the PERSON finishes the edit, in the page — you only prepare it
+
+When someone gives you a video and says "edit my video" (or you pick this skill yourself):
+1. **Prepare** it (step 1 below), **draft** the extras (steps 3–5), **open the page** (step 6).
+2. **Then STOP.** Say, in two short lines: the page is open; pick a look, go through the steps, choose where to save, and press **Export**.
+3. **Never** run `compose.mjs` or `deliver.mjs`, never export, never save anything to Downloads/Desktop, never choose the
+   format, captions or look for them, and never ask the person questions before opening the page. The page asks.
+   Nothing is exported until the person clicks Export.
+This is a generic editor for any kind of video: don't ask about brands, logos or colours.
+
 ```bash
 T=~/Developer/edit-my-video
 git -C $T pull --ff-only -q 2>/dev/null || true   # get the latest version (silent if offline)
@@ -16,12 +26,9 @@ git -C $T pull --ff-only -q 2>/dev/null || true   # get the latest version (sile
 
 ## 0. First run only
 
-- Brand: if `~/.config/edit-my-video/brand.json` is missing, ask once for name, title
-  (e.g. "Sales Representative"), brokerage, phone, website, brand colour, and save
-  `{"name":"","title":"","brokerage":"","phone":"","website":"","accent":"#FF7A3D"}`.
-  Ontario agents: RECO requires the brokerage name in advertising — keep it on the end card.
 - Missing tools or a fresh Mac → run `bash $T/install.sh` (safe to re-run).
 - Feature `audio` (on by default) gently cleans the voice: light noise reduction, warmth, clarity, mild levelling. Natural, not over-processed.
+- Nothing else to set up: no accounts, no brand questions.
 
 ## 1. Prepare (fast) and start the slow cutout early
 
@@ -44,7 +51,10 @@ node $T/scripts/transcribe.mjs "$P"     # ~10 s per 2 min of video
 ## 1b. What kind of video is this? Decides the whole treatment
 
 Every video is different — never run one blueprint. `new.mjs` prints `FORMAT talking-head | tour | mixed`
-(and writes it, plus the photo list, to `project.json`). Look at the clips too, then follow the matching plan:
+(and writes it, plus the photo list, to `project.json`). **The person chooses the format in the page**, from four pictures
+(Talking head · Talking head + photos · Home tour · You + home clips); the page suggests one from `FORMAT`. You do not
+choose. So DRAFT for what the clips contain (graphics on the key lines, photos placed where they are discussed, ramps are
+automatic) and let the page switch parts on and off. What each format means:
 
 | format | what it is | treatment |
 |---|---|---|
@@ -65,24 +75,17 @@ the order spoken). `layout`:
 
 **One world, not stickers.** Everything should feel shot in the same place: words tucked behind the speaker and
 moving with them, photos orbiting or standing behind them, ramps with a whoosh and a landing thump, one theme and
-one accent colour (the brand colour) through the whole video, never two big things at once, and only facts the
+one accent colour through the whole video, never two big things at once, and only facts the
 speaker actually said.
 
-## 2. Ask what this video should get — every time
+## 2. The page decides the rest
 
-Not every video gets the full treatment. Most are "captions laid out nicely + light touches".
-Ask with one multi-select question (AskUserQuestion, `multiSelect: true`), all options listed:
+The page's first step (Style) shows the four formats as pictures with a short description, plus switches for each part
+(cuts, captions, graphics, zoom, sound effects, speed ramps, photos, audio clean-up). Whatever they pick is saved to
+`picks.json` (`format`, `features`, `style`); anything off is skipped in preview and render. Do not ask these questions
+yourself and do not write `picks.json`.
 
-- **Cut long pauses & retakes** (gentle — keeps what they said)
-- **Captions**
-- **Light graphics** (opening title, name tag, info cards on key points)
-- **Full-screen moments** (speaker shrinks into a corner while a designed slide takes over)
-- **Zoom at cuts** · **Sound effects** · **Clean up my audio** · **Speed ramps on silent footage** (second question if needed)
-
-Save the answer to `$P/picks.json` → `"features": {"cuts":true,"captions":true,"graphics":true,"fullscreen":false,"zoom":true,"sfx":true,"audio":true,"ramps":true}`
-(keep other keys). Anything off is skipped everywhere — preview and render — and the page hides its step.
-
-## 3. Cuts (only if "cuts" is on; otherwise `node $T/scripts/plan.mjs "$P" --pace off`)
+## 3. Cuts (home-tour clips with no voice: `node $T/scripts/plan.mjs "$P" --pace off`)
 
 ```bash
 node $T/scripts/plan.mjs "$P"           # auto cuts + HINT lines
@@ -127,7 +130,7 @@ Always tell the user they can fix any misheard word on the page's **Text** step 
 Fix brands, people, streets and places speech-to-text misspells:
 `{"replace": [["Vaughn","Vaughan"],["Mississaga","Mississauga"]], "fixes": {"w123": "$1.2M"}}`.
 
-## 5. Graphics → `$P/moments.json` (only if "graphics" / "fullscreen" are on)
+## 5. Graphics → `$P/moments.json` (a draft; the page can switch graphics, photos, full-screen on or off)
 
 **Default look for EVERY video = the 2026 talking-head real estate reel style:**
 calm one-word captions most of the time, punctuated every 4–8 s by a big typographic or visual
@@ -135,7 +138,7 @@ moment; the camera reframes every ~2–3 s on its own (zoom framings + a zoom-bl
 third change, from `punch`); sound effects under every moment. A plain static talking head
 should still come out looking multi-angle and busy-but-clean.
 
-**Only facts the speaker said (or the brand file / photos they gave). Never invent prices, stats,
+**Only facts the speaker said (or the photos they gave). Never invent prices, stats,
 addresses or claims.** Times are word ids. `*word*` = colour, `|` = new line, `~line` = small line, `!line` = negative (video shows inverted inside the letters).
 
 Reel moments (engine/reel.js) — the main toolkit:
@@ -169,38 +172,31 @@ small words), `stack` (stacked mixed sizes, colour keywords), `negative` (stacke
 words). Older: behind pop highlight clean luxury. All placement stays inside the Reels/TikTok/Shorts
 safe area automatically.
 
-## 6. Open the preview page
+## 6. Open the page, then stop
 
 ```bash
-node $T/picker/server.mjs "$P" 4777     # background; then http://localhost:4777
+node $T/picker/server.mjs "$P" 4777 &     # background
+open http://localhost:4777                 # Claude desktop: open it in the preview pane instead
 ```
 
-(Claude desktop: open it in the preview pane. Codex or a terminal: run `open http://localhost:4777` so it opens in the default browser.)
-Steps: Choose (the same feature switches) → Cuts → Text (click any misheard word in the captions to fix it; edit the words inside graphics) → Captions (7 looks side by side, colour) →
-Extras (theme, graphics on/off, zoom, sound) → Export. "Show app overlay" draws where the
-Instagram/TikTok buttons and text sit. Restart the server after editing files by hand.
+The person goes through: **Style** (pick the kind of video; fine-tune switches) → **Cuts** → **Text** (click any
+misheard word to fix it) → **Captions** (looks side by side, colour) → **Extras** (theme, graphics on/off, photo
+layouts, zoom, sound) → **Export** (choose a folder, name the file, press Export). "Show app overlay" draws where the
+Instagram/TikTok buttons sit. After you open it, say only what the golden rule says and stop.
 
-## 7. Export and check
+Before opening, also: proofread (step 4: fix names/places speech-to-text got wrong) and write `$P/post.txt` (step 7).
 
-The page's **Make my video** runs `compose.mjs` → `$P/final.mp4` (1080×1920). Or:
-`node $T/scripts/compose.mjs "$P"`; quick test: `--start 0 --end 8` → `preview-clip.mp4`.
-Before saying it's done: `node $T/scripts/check.mjs "$P"` (size, length, audio + `check-sheet.jpg`
-with a frame per graphic) — look at the sheet. Report where the file is, length before → after,
-what was cut, and the looks picked.
+## 7. Post caption (written before you open the page, shown in the Export step with a Copy button)
 
-## 8. Post caption (always, last)
-
-Write `$P/post.txt` and paste it in the final message so the user can copy it straight into
-Instagram/TikTok:
+Write `$P/post.txt`:
 - Line 1: a hook from what they said (under ~12 words, no clickbait they didn't say).
 - 2–4 short lines in their voice: the facts from the video only (place, result, offer).
-- A call to action they said (e.g. "Reach out today"), or a soft one if they didn't.
-- Ontario agents: brokerage name from brand.json (RECO advertising rule) if it is filled in.
-- 8–12 hashtags: local (#ValorVillage #Kitchener…), real estate (#JustSold #Realtor…), broad.
+- A call to action they said, or a soft one if they didn't.
+- 8–12 hashtags: local, topic, broad.
 No invented numbers, prices or claims.
 
 ## Later changes
 
-Put a cut back: page step Cuts, or `plan.mjs --off <cutId>` / `--keep-words`, then `render-cut.mjs` (+ `cutout.mjs`).
-Change a graphic: edit `moments.json`. Looks: page, or `picks.json` (`style`: kinetic | duo | stack | serif | behind | pop | highlight |
+If the person comes back and asks for a change: put a cut back: page step Cuts, or `plan.mjs --off <cutId>` / `--keep-words`, then `render-cut.mjs` (+ `cutout.mjs`).
+Change a graphic: edit `moments.json`, restart the page server, and tell them to refresh. Still never export for them. Looks: page, or `picks.json` (`style`: kinetic | duo | stack | serif | behind | pop | highlight |
 clean | luxury; `accent`; `theme`: editorial | luxury | bold; `features`; `canvas`: reel | original).

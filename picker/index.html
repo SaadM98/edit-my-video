@@ -123,6 +123,28 @@ pre.log { white-space: pre-wrap; color: var(--muted); font-size: 12px; max-heigh
 .app-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 50; }
 .app-overlay div { position: absolute; background: rgba(255,60,60,.25); outline: 2px dashed rgba(255,90,90,.9); outline-offset: -2px;
   color: #fff; font: 600 30px/1.2 Inter, system-ui, sans-serif; display: flex; align-items: center; justify-content: center; text-align: center; }
+
+.formats { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; max-width: 900px; margin: 18px 0 20px; }
+.fmt { display: flex; gap: 16px; text-align: left; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; transition: border-color .15s, background .15s; }
+.fmt:hover:not(.dis) { border-color: var(--line2); background: var(--panel2); }
+.fmt.on { border-color: var(--go); box-shadow: 0 0 0 3px rgba(255,122,61,.18); }
+.fmt.dis { opacity: .5; cursor: not-allowed; }
+.fmt .art { flex: none; line-height: 0; }
+.fmt-t { display: flex; flex-direction: column; gap: 4px; }
+.fmt-t b { font-size: 16px; }
+.fmt-t small { color: var(--muted); line-height: 1.45; }
+.fmt-t .warn { color: #f59e0b; }
+.tag { align-self: flex-start; font-size: 11px; font-weight: 600; color: var(--go); background: rgba(255,122,61,.12); padding: 2px 8px; border-radius: 99px; }
+details.tune { max-width: 900px; margin-bottom: 12px; }
+details.tune summary { cursor: pointer; list-style: none; }
+.fn { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.fn input { background: var(--panel2); border: 1px solid var(--line2); color: var(--text); border-radius: 8px; padding: 8px 10px; font: inherit; }
+.fn span { display: flex; align-items: center; gap: 6px; } .fn input { flex: 1; } .fn em { color: var(--muted); font-style: normal; }
+.seg.dest { flex-wrap: wrap; gap: 6px; }
+.lay { display: flex; gap: 4px; flex-wrap: wrap; grid-column: 1 / -1; margin-top: 6px; }
+.lay button { background: var(--panel2); border: 1px solid var(--line2); border-radius: 7px; padding: 3px 9px; font-size: 12px; color: var(--muted); }
+.lay button.on { border-color: var(--go); color: var(--text); }
+#post { width: 100%; margin: 10px 0; background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 8px; padding: 10px; font: inherit; font-size: 13px; resize: vertical; }
 </style>
 </head>
 <body>

@@ -1,31 +1,29 @@
 # edit-my-video
 
-Free, local AI editor for talking-to-camera clips (made for real estate agents' Reels).
-Drop in a 15 s – 2 min clip → pauses, ums and retakes cut → captions, motion graphics,
-a camera that zooms in and follows the speaker, captions that sit around the speaker in the scene,
-speed ramps on silent walk-arounds, listing photos that float, orbit or fill the screen around the agent
-(never cutting away), punch-in zooms and sound effects → a post-ready 1080×1920 MP4. Claude Code drives it
-(see `SKILL.md`); you pick the looks on a local preview page.
+Free, local AI editor that turns a talking-to-camera clip, a set of home-tour clips, or a clip plus photos into a
+post-ready 9:16 video (Reels, TikTok, Shorts). A camera that zooms in and follows the speaker, captions that sit
+around them in the scene, photos that float or orbit around them, speed ramps on walk-arounds, graphics and sound
+effects. Claude Code or Codex prepares it; you pick the look and export on a local page.
 
 Nothing leaves your computer. The only cost is your Claude subscription.
 
 ## Install (Mac with Apple Silicon)
 
-Steps for the AI agent (Claude Code or Codex) doing the install:
+Paste this into Claude Code or Codex:
 
-1. If `git` is missing, run `xcode-select --install` and ask the person to click Install.
-2. If Homebrew is missing, install it from https://brew.sh; the person types their Mac password themselves.
-3. `git clone https://github.com/SaadM98/edit-my-video.git ~/Developer/edit-my-video`
-   (already there? `git -C ~/Developer/edit-my-video pull`).
-4. `bash ~/Developer/edit-my-video/install.sh` and report any warnings.
-5. Ask for name, title, brokerage, phone, website and brand colour; save them to
-   `~/.config/edit-my-video/brand.json` as `{"name":"","title":"","brokerage":"","phone":"","website":"","accent":"#FF7A3D"}`.
+> Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video: install git or Homebrew first if they are missing, clone it to ~/Developer/edit-my-video, run `bash ~/Developer/edit-my-video/install.sh`, then tell me when it is ready.
 
-Updates arrive automatically: the skill runs `git pull` each time a video is edited.
+`install.sh` does everything (ffmpeg, Node, speech-to-text, the video renderer, sound effects) and is safe to re-run.
+If `git` is missing run `xcode-select --install` first. Updates arrive automatically: the skill pulls the latest
+version each time a video is edited.
 
 ## Use
 
-Open Claude Code or Codex and say: "edit this video: ~/Desktop/clip.mov". Claude follows `SKILL.md`.
+Say "edit my video" and give it a clip, several home clips, or a clip plus photos. A page opens:
+
+1. **Style:** pick the kind of video from four pictures (talking head, talking head + photos, home tour, you + home clips).
+2. **Cuts, Text, Captions, Extras:** go through the steps; the preview is exactly what gets rendered.
+3. **Export:** choose a folder, name the file, press Export. Nothing is saved before that.
 
 ## How it works
 
@@ -36,8 +34,8 @@ Open Claude Code or Codex and say: "edit this video: ~/Desktop/clip.mov". Claude
 | 3 | `scripts/plan.mjs` | cut list: pauses, ums, dead air, spoken "cut that" markers; retake hints; `--cut wA-wB` |
 | 4 | `scripts/render-cut.mjs` | tightened, colour-graded, loudness-normalised `cut.mp4` (frame-accurate joins, 30 ms fades) |
 | 5 | `scripts/cutout.mjs` | speaker cutout (`subject.webm`) + where the speaker sits (`framing.json`) |
-| 6 | `picker/server.mjs` | the pick page: cuts, 5 caption looks, graphics themes, export |
-| 7 | `scripts/compose.mjs` | HyperFrames composition → `final.mp4` |
+| 6 | `picker/server.mjs` | the page: format, cuts, caption looks, graphics, photo layouts, export |
+| 7 | `scripts/compose.mjs` + `deliver.mjs` | only when the person presses Export: HyperFrames render → `final.mp4`, copied to the folder they chose |
 
 `engine/captions.js`, `engine/graphics.js` and `engine/scene.js` are shared by the preview page and
 the final render, so what you pick is exactly what renders.

@@ -3,7 +3,7 @@
   "use strict";
   var S = null; // server state
   var step = "cuts";
-  var ALL_STEPS = [["choose", "Choose"], ["cuts", "Cuts"], ["words", "Text"], ["captions", "Captions"], ["graphics", "Extras"], ["export", "Export"]];
+  var ALL_STEPS = [["choose", "Style"], ["cuts", "Cuts"], ["words", "Text"], ["captions", "Captions"], ["graphics", "Extras"], ["export", "Export"]];
   var FEATURES = [
     ["cuts", "Cut long pauses and retakes", "Keeps everything you say; only removes dead air and do-overs."],
     ["captions", "Captions", "Word-by-word captions, placed clear of the app buttons."],
@@ -12,8 +12,10 @@
     ["zoom", "Zoom at cuts", "Subtle punch-ins that hide the jumps between cuts."],
     ["sfx", "Sound effects", "Quiet whooshes and clicks under the graphics."],
     ["audio", "Clean up my audio", "Lightly reduces background noise and makes your voice clearer. Stays natural."],
+    ["ramps", "Speed ramps on silent footage", "Fast-forwards quiet walk-arounds, then eases back to normal speed."],
+    ["photos", "Show my photos", "Photos float, orbit or fill the screen around you. You never cut away."],
   ];
-  function feat() { return Object.assign({ cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true }, S.picks.features || {}, local.features || {}); }
+  function feat() { return Object.assign({ cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true, ramps: true, photos: true }, S.picks.features || {}, local.features || {}); }
   function stepsNow() {
     var f = feat();
     return ALL_STEPS.filter(function (x) {
@@ -43,7 +45,7 @@
   var MOMENT_NAMES = { hook: "Opening title", lower: "Name tag", callout: "Info card", stat: "Big number", listing: "Listing card",
     location: "Location pin", push: "Push-in zoom", list: "Full-screen list", big: "Full-screen statement", cta: "End card",
     burst: "Big phrase", strike: "Strike-through", xmark: "Red X", circle: "Circled words", stamp: "Stamp", icon: "3D icon",
-    photo: "Photo cards", blackout: "Black screen text", mono: "Black & white", shake: "Impact shake" };
+    photo: "Your photos", blackout: "Black screen text", mono: "Black & white", shake: "Impact shake" };
   var local = {};
   var clock = null;
   var poller = null;
@@ -72,8 +74,8 @@
   function moments() {
     var off = pick("momentsOff") || [];
     var f = feat(), FULL = { list: 1, big: 1, cta: 1 };
-    return (S.scene.moments || []).filter(function (m) { return FULL[m.type] ? f.fullscreen : f.graphics; })
-      .map(function (m) { var c = Object.assign({}, m); c.off = off.indexOf(m.id) >= 0; return c; });
+    return (S.scene.moments || []).filter(function (m) { return m.type === "photo" ? f.photos : FULL[m.type] ? f.fullscreen : f.graphics; })
+      .map(function (m) { var c = Object.assign({}, m); c.off = off.indexOf(m.id) >= 0; if (local.layouts && local.layouts[m.id]) c.layout = local.layouts[m.id]; return c; });
   }
 
   /** Same rule as compose.mjs: these need the speaker cutout for the whole clip. */
@@ -243,13 +245,59 @@
     var st = stepsNow(), i = st.findIndex(function (x) { return x[0] === cur; });
     return (st[i + 1] || st[st.length - 1])[0];
   }
+  // The kinds of video, shown as pictures. Picking one sets sensible defaults; everything stays adjustable below.
+  var FORMATS = [
+    { id: "talking", name: "Talking head", desc: "You on camera. Words sit around you and move with you, graphics land on your key lines, the frame follows you.",
+      feats: { ramps: false, photos: false }, style: "scene" },
+    { id: "photos", name: "Talking head + photos", desc: "You on camera with your listing photos floating, orbiting or filling the screen. You never cut away from yourself.",
+      feats: { ramps: false, photos: true }, style: "scene", needsPhotos: true },
+    { id: "tour", name: "Home tour", desc: "Your house clips joined in order and fast-forwarded with speed ramps, with room names on top.",
+      feats: { ramps: true, photos: false }, style: "kinetic" },
+    { id: "mixed", name: "You + home clips", desc: "You introduce the home, then the clips speed-ramp in. Everything joined in order with whip transitions.",
+      feats: { ramps: true, photos: true }, style: "scene" },
+  ];
+  /** A small picture of each kind of video (phone, person, words, photos, speed lines). */
+  function formatArt(id) {
+    var body = '<rect x="2" y="2" width="116" height="206" rx="16" fill="#1b1b20" stroke="#2c2c33" stroke-width="2"/>';
+    var man = '<circle cx="60" cy="92" r="13" fill="#d9b79a"/><path d="M34 160 Q34 118 60 112 Q86 118 86 160 Z" fill="#2b4a7a"/><path d="M52 112 L60 130 L68 112 Z" fill="#f2f2f2"/>';
+    var house = '<polygon points="20,150 20,108 52,84 84,108 84,150" fill="#b9805a"/><polygon points="14,110 52,80 90,110" fill="#7b4b36"/><rect x="42" y="124" width="20" height="26" fill="#3d4a55"/><rect x="26" y="118" width="12" height="12" fill="#cfe3f2"/><rect x="66" y="118" width="12" height="12" fill="#cfe3f2"/>';
+    var speed = '<g stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"><path d="M10 70 H44"/><path d="M6 96 H36"/><path d="M14 122 H50"/><path d="M8 150 H30"/></g>';
+    var card = function (x, y, r) { return '<g transform="rotate(' + r + ' ' + x + ' ' + y + ')"><rect x="' + (x - 16) + '" y="' + (y - 11) + '" width="32" height="22" rx="3" fill="#fff"/><rect x="' + (x - 13) + '" y="' + (y - 8) + '" width="26" height="12" fill="#e0a070"/><rect x="' + (x - 13) + '" y="' + (y + 6) + '" width="14" height="2" fill="#bbb"/></g>'; };
+    var inner = "";
+    if (id === "talking") inner = '<text x="60" y="76" text-anchor="middle" font-family="Anton,Impact,sans-serif" font-size="36" fill="#FFD60A">YOUR</text>' + man + '<rect x="26" y="172" width="68" height="10" rx="5" fill="#fff" fill-opacity=".9"/>';
+    if (id === "photos") inner = man + card(26, 72, -8) + card(96, 90, 8) + card(30, 140, 6) + card(92, 150, -6);
+    if (id === "tour") inner = '<rect x="4" y="4" width="112" height="120" rx="14" fill="#7aa3c7" fill-opacity=".45"/>' + house + speed + '<rect x="40" y="176" width="40" height="14" rx="7" fill="#ff7a3d"/><text x="60" y="187" text-anchor="middle" font-family="Inter,sans-serif" font-size="10" font-weight="700" fill="#fff">5×</text>';
+    if (id === "mixed") inner = '<g transform="translate(-20 0) scale(.8)">' + man + '</g><g transform="translate(40 40) scale(.62)">' + house + '</g><g transform="translate(10 0)">' + speed + '</g><rect x="26" y="176" width="68" height="10" rx="5" fill="#fff" fill-opacity=".9"/>';
+    return '<svg viewBox="0 0 120 210" width="84" height="147">' + body + inner + "</svg>";
+  }
+  function suggestedFormat() {
+    var f = S.format, photos = (S.photos || []).length > 0;
+    return f === "tour" ? "tour" : f === "mixed" ? "mixed" : photos ? "photos" : "talking";
+  }
   function viewChoose() {
     var f = feat();
-    $("view").innerHTML = '<h1>What should this video get?</h1><p class="sub">Tick what you want. Captions with light touches suit most videos.</p>' +
-      '<div class="card" style="max-width:640px">' + FEATURES.map(function (x) {
+    var cur = local.format || S.picks.format || suggestedFormat(), sug = suggestedFormat();
+    $("view").innerHTML = '<h1>What kind of video is this?</h1><p class="sub">Pick the look that fits. Nothing is made until you export at the end.</p>' +
+      '<div class="formats">' + FORMATS.map(function (x) {
+        var off = x.needsPhotos && !(S.photos || []).length;
+        return '<button class="fmt' + (x.id === cur ? " on" : "") + (off ? " dis" : "") + '" data-fmt="' + x.id + '"' + (off ? " disabled" : "") + ">" +
+          '<div class="art">' + formatArt(x.id) + "</div><div class=\"fmt-t\"><b>" + x.name + "</b>" +
+          (x.id === sug ? '<span class="tag">Suggested for your clips</span>' : "") + "<small>" + x.desc + "</small>" +
+          (off ? '<small class="warn">No photos added yet. Tell Claude your photos and they appear here.</small>' : "") + "</div></button>";
+      }).join("") + "</div>" +
+      '<details class="card tune"><summary><b>Fine-tune</b> <small style="color:var(--muted)">switch any part on or off</small></summary><div style="margin-top:8px">' +
+      FEATURES.map(function (x) {
         return '<label class="toggle"><input type="checkbox" data-f="' + x[0] + '"' + (f[x[0]] ? " checked" : "") + '> <span><b>' + x[1] +
           '</b><br><small style="color:var(--muted)">' + x[2] + "</small></span></label>";
-      }).join("") + "</div>";
+      }).join("") + "</div></details>";
+    function applyFormat(id) {
+      var x = FORMATS.filter(function (y) { return y.id === id; })[0];
+      local.format = id; local.style = x.style;
+      local.features = Object.assign({}, feat(), x.feats);
+      viewChoose();
+      nav();
+    }
+    all("[data-fmt]").forEach(function (b) { b.onclick = function () { applyFormat(b.dataset.fmt); }; });
     all("[data-f]").forEach(function (cb) {
       cb.onchange = function () { local.features = Object.assign({}, feat()); local.features[cb.dataset.f] = cb.checked; nav(); };
     });
@@ -259,11 +307,15 @@
       // Only change the pace when the Cuts switch itself changed; never undo a deliberate "off" (e.g. home tours).
       var wasCuts = (S.picks.features || {}).cuts !== false;
       var wantPace = !f2.cuts ? "off" : (!wasCuts && pace === "off" ? "relaxed" : pace || "relaxed");
-      var audioChanged = (S.picks.features || {}).audio !== f2.audio && !(S.picks.features && S.picks.features.audio === undefined && f2.audio);
-      savePicks(["features"]).then(function () {
-        if (wantPace !== pace || audioChanged) {
+      var prev = S.picks.features || {};
+      var audioChanged = prev.audio !== f2.audio && !(prev.audio === undefined && f2.audio);
+      var rampsChanged = (prev.ramps !== false) !== (f2.ramps !== false);
+      if (!local.format) local.format = cur;
+      var keys = ["features", "format"].concat(local.style !== undefined ? ["style"] : []);
+      savePicks(keys).then(function () {
+        if (wantPace !== pace || audioChanged || rampsChanged) {
           return api("/api/cuts", { off: (S.edit && S.edit.off) || [], pace: wantPace }).then(function () {
-            waitFor("cut", f2.cuts ? "Cutting pauses…" : "Putting everything back…", function () { load().then(function () { go(nextAfter("choose")); }); });
+            waitFor("cut", "Getting your video ready…", function () { load().then(function () { go(nextAfter("choose")); }); });
           });
         }
         go(nextAfter("choose"));
@@ -463,6 +515,16 @@
     }
   }
 
+  var LAYOUTS = [["float", "Float", "Cards hover beside you"], ["orbit", "Orbit", "Cards circle around you"], ["backdrop", "Behind you", "Photo fills the screen behind you"],
+    ["full", "Full screen", "Photo takes over, you shrink to a bubble"], ["cards", "Cards", "Tilted cards pop in front"]];
+  function layoutTiles(m) {
+    var n = [].concat(m.src || []).length;
+    var cur = (local.layouts && local.layouts[m.id]) || m.layout || (n > 1 ? "orbit" : "float");
+    return '<div class="lay" data-lay-for="' + m.id + '">' + LAYOUTS.map(function (l) {
+      return '<button data-lay="' + l[0] + '" class="' + (l[0] === cur ? "on" : "") + '" title="' + l[2] + '">' + l[1] + "</button>";
+    }).join("") + "</div>";
+  }
+
   // ---------- 3 · Graphics ----------------------------------------------------
   function viewGraphics() {
     var theme = pick("theme") === "modern" ? "editorial" : pick("theme") || "editorial";
@@ -480,7 +542,8 @@
       '<ul class="mlist">' + ms.map(function (m) {
         return '<li class="' + (m.off ? "off" : "") + '"><input type="checkbox" data-m="' + m.id + '"' + (m.off ? "" : " checked") + '>' +
           '<div class="what"><b>' + (MOMENT_NAMES[m.type] || m.type) + "</b> <small style=\"color:var(--muted)\">" + esc(plain(m.text || m.title || m.value || m.place || m.price || m.name || "")) + "</small></div>" +
-          (timeOf[m.id] != null ? '<div class="row-btns"><button data-jump="' + m.id + '">' + fmt(timeOf[m.id]) + "</button></div>" : "<div></div>") + "</li>";
+          (timeOf[m.id] != null ? '<div class="row-btns"><button data-jump="' + m.id + '">' + fmt(timeOf[m.id]) + "</button></div>" : "<div></div>") +
+          (m.type === "photo" ? layoutTiles(m) : "") + "</li>";
       }).join("") + "</ul></div></div>";
 
     var s = makeStage($("f-main"), { style: pick("style"), accent: pick("accent"), theme: theme, moments: ms, punch: pick("punch") !== false, sfx: pick("sfx") !== false, maxH: window.innerHeight - 260 });
@@ -513,38 +576,70 @@
     all("[data-jump]").forEach(function (b) {
       b.onclick = function () { clock.seek(Math.max(0, timeOf[b.dataset.jump] - 0.6)); if (s.base.paused) clock.toggle(); };
     });
+    all("[data-lay-for]").forEach(function (row) {
+      all("button", row).forEach(function (b) {
+        b.onclick = function () {
+          local.layouts = Object.assign({}, local.layouts || {}); local.layouts[row.dataset.layFor] = b.dataset.lay;
+          all("button", row).forEach(function (x) { x.classList.toggle("on", x === b); });
+          rebuild();
+          var t = timeOf[row.dataset.layFor]; if (t != null) { clock.seek(Math.max(0, t + 0.5)); if (s.base.paused) clock.toggle(); }
+        };
+      });
+    });
     setBar("Tell Claude if you want a graphic changed or added.", "Next: export →", function () {
-      savePicks(["theme", "punch", "sfx", "momentsOff"]).then(function () { go("export"); });
+      var edits = Object.keys(local.layouts || {}).map(function (id) { return { id: id, field: "layout", value: local.layouts[id] }; });
+      savePicks(["theme", "punch", "sfx", "momentsOff"]).then(function () { return edits.length ? api("/api/moments", { edits: edits }) : null; })
+        .then(load).then(function () { local.layouts = {}; go("export"); });
     });
   }
 
-  // ---------- 4 · Export ------------------------------------------------------
+  // ---------- 4 · Export: choose where it goes, then make it. Nothing is exported before this. -------------
+  function prettyName() { return String(S.name || "my-video").replace(/[-_]+/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
   function viewExport() {
     var k = pick("style") || "pop";
     var job = S.jobs.export;
-    var finalReady = S.files.final && (!job || job.state !== "running");
+    var running = job && job.state === "running";
+    var done = S.delivered && S.files.final && !local.again && !running;
+    var folders = (S.folders || []).slice();
+    if (local.dest && !folders.some(function (x) { return x.path === local.dest; })) folders.push({ label: local.dest.split("/").pop() || local.dest, path: local.dest });
+    var dest = local.dest || (folders[0] && folders[0].path) || "";
+    var fname = local.fname !== undefined ? local.fname : prettyName();
     var summary = (EMVCaptions.STYLES[k] ? EMVCaptions.STYLES[k].label : "No") + " captions · " + (EMVGraphics.THEMES[pick("theme")] || EMVGraphics.THEMES.editorial).label + " graphics · " +
       S.scene.W + "×" + S.scene.H + " · " + fmt(S.cut.duration);
-    $("view").innerHTML = '<h1>Export</h1><p class="sub">' + summary + "</p>" +
-      (finalReady
-        ? '<div class="two"><div class="center"><video class="player" style="max-height:' + (window.innerHeight - 240) + 'px;width:auto;max-width:100%" controls src="' + src("final.mp4", "final") + '"></video></div>' +
-          '<div class="card"><div class="big">Your video is ready</div><p class="sub">Saved as final.mp4 in ' + esc(S.meta.name) +
-          '.</p><button class="ghost" id="reveal">Show in Finder</button></div></div>'
-        : '<div class="two"><div><div class="center"><div class="frame" id="f-main" style="border-radius:14px"></div></div>' + transportHTML() + "</div>" +
-          '<div class="card"><div class="big">Ready to make it</div><p class="sub">This is the preview. Making the real file takes a few minutes; you can keep using your Mac.</p>' +
-          (job && job.state === "error" ? '<pre class="log">' + esc(job.log.slice(-1200)) + "</pre>" : "") +
-          '<pre class="log" id="log"></pre></div></div>');
-    if (finalReady) {
+    var post = S.post ? '<div class="card" style="margin-top:14px"><b>Post caption</b> <small style="color:var(--muted)">for Instagram / TikTok</small><textarea id="post" rows="7" readonly>' + esc(S.post) + '</textarea><button class="ghost" id="copypost">Copy caption</button></div>' : "";
+    if (done) {
+      $("view").innerHTML = '<h1>Your video is saved</h1><p class="sub">' + summary + '</p><div class="two"><div class="center"><video class="player" style="max-height:' + (window.innerHeight - 240) + 'px;width:auto;max-width:100%" controls src="' + src("final.mp4", "final") + '"></video></div>' +
+        '<div><div class="card"><div class="big">Done</div><p class="sub">Saved to<br><b style="word-break:break-all">' + esc(S.delivered.path) + '</b></p><button class="ghost" id="reveal">Show in Finder</button></div>' + post + "</div></div>";
       $("reveal").onclick = function () { api("/api/reveal", {}); };
-      setBar("Want changes? Go back to any step, or tell Claude.", "Make it again", startExport);
+      if ($("copypost")) $("copypost").onclick = function () { navigator.clipboard.writeText(S.post); this.textContent = "Copied"; };
+      setBar("Want changes? Go back to any step.", "Export again", function () { local.again = true; viewExport(); });
       return;
     }
+    $("view").innerHTML = '<h1>Export</h1><p class="sub">' + summary + "</p>" +
+      '<div class="two"><div><div class="center"><div class="frame" id="f-main" style="border-radius:14px"></div></div>' + transportHTML() + "</div>" +
+      '<div><div class="card"><div class="big">Save your video</div><p class="sub">Choose where it goes. Nothing is saved until you press Export.</p>' +
+      '<div class="seg dest" id="dest">' + folders.map(function (x) { return '<button data-d="' + esc(x.path) + '" class="' + (x.path === dest ? "on" : "") + '">' + esc(x.label) + "</button>"; }).join("") + '<button id="other">Choose folder…</button></div>' +
+      '<p class="sub" id="destpath" style="margin:8px 0 14px;word-break:break-all">' + esc(dest) + '</p>' +
+      '<label class="fn">File name<span><input id="fname" value="' + esc(fname) + '"><em>.mp4</em></span></label>' +
+      (job && job.state === "error" ? '<pre class="log">' + esc(job.log.slice(-1200)) + "</pre>" : "") + '<pre class="log" id="log"></pre></div>' + post + "</div></div>";
     var s = makeStage($("f-main"), { style: k, accent: pick("accent"), theme: pick("theme"), moments: moments(), punch: pick("punch") !== false, sfx: pick("sfx") !== false, maxH: window.innerHeight - 260 });
     clock = Clock([s], wireTransport());
-    if (job && job.state === "running") return watchExport();
-    setBar(job && job.state === "error" ? "Export failed — details on the right." : "", "Make my video", startExport);
+    if ($("copypost")) $("copypost").onclick = function () { navigator.clipboard.writeText(S.post); this.textContent = "Copied"; };
+    all("[data-d]").forEach(function (b) {
+      b.onclick = function () { local.dest = b.dataset.d; all("[data-d]").forEach(function (x) { x.classList.toggle("on", x === b); }); $("destpath").textContent = local.dest; };
+    });
+    $("other").onclick = function () {
+      var btn = this; btn.textContent = "Waiting for the window…";
+      api("/api/folder", {}).then(function (r) { if (r.path) { local.dest = r.path; local.fname = $("fname").value; } viewExport(); });
+    };
+    $("fname").oninput = function () { local.fname = this.value; };
+    if (running) return watchExport();
+    setBar(job && job.state === "error" ? "Export failed. Details on the right." : "Takes a few minutes. You can keep using your Mac.", "Export", function () {
+      if (!dest) { $("destpath").textContent = "Choose a folder first."; return; }
+      local.again = false;
+      api("/api/export", { dir: local.dest || dest, name: $("fname").value || prettyName() }).then(function (r) { if (r.error) { $("destpath").textContent = r.error; return; } return load().then(function () { go("export"); }); });
+    });
   }
-  function startExport() { api("/api/export", {}).then(load).then(function () { go("export"); }); }
   function watchExport() {
     setBar('<span>Making your video…</span><div class="progress" style="width:240px;display:inline-block;vertical-align:middle;margin:0 0 0 12px"><i></i></div>', "Working…", null, true);
     poller = setInterval(function () {

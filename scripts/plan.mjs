@@ -186,9 +186,19 @@ const tailStart = tailEdge(lastW.end) + 0.3;
 if (!pace.noTrim && T.duration - tailStart > 0.1) cuts.push({ id: "c-tail", start: +tailStart.toFixed(3), end: T.duration, reason: "end", text: "" });
 
 for (const c of cuts) c.on = !edit.off.includes(c.id);
+edit.ramps = planRamps();
+// Silent house footage that is going to be speed-ramped is content, not dead air: never cut it away.
+const protectedSpans = edit.ramps.filter((r) => r.on);
+const kept = [];
+for (const c of cuts) {
+  let pieces = [[c.start, c.end]];
+  for (const r of protectedSpans) pieces = pieces.flatMap(([a, b]) => (b <= r.start || a >= r.end ? [[a, b]] : [[a, Math.min(b, r.start)], [Math.max(a, r.end), b]].filter(([x, y]) => y - x >= 0.08)));
+  pieces.forEach(([a, b], i) => kept.push({ ...c, id: i ? `${c.id}-${i}` : c.id, start: +a.toFixed(3), end: +b.toFixed(3) }));
+}
+cuts.length = 0;
+cuts.push(...kept);
 edit.cuts = cuts;
 edit.hints = hints;
-edit.ramps = planRamps();
 writeJSON(P.f("edit.json"), edit);
 
 const on = cuts.filter((c) => c.on);

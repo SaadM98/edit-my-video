@@ -141,7 +141,7 @@ export function findSfxDir() {
 }
 
 /** The parts of an edit someone can switch on or off. Most videos: captions + light touches. */
-export const FEATURE_DEFAULTS = { cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true, ramps: true };
+export const FEATURE_DEFAULTS = { cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true, ramps: true, photos: true };
 const FULLSCREEN = new Set(["list", "big", "cta"]);
 
 /** Everything both the picker and the render need to build the same scene. */
@@ -167,7 +167,7 @@ export function sceneSetup(P) {
   if (!features.captions) picks.style = "none";
   picks.punch = features.zoom && picks.punch !== false;
   picks.sfx = features.sfx && picks.sfx !== false;
-  const allowed = (m) => (FULLSCREEN.has(m.type) ? features.fullscreen : features.graphics);
+  const allowed = (m) => (m.type === "photo" ? features.photos : FULLSCREEN.has(m.type) ? features.fullscreen : features.graphics);
   const moments = (readJSON(P.f("moments.json"), { moments: [] }).moments || [])
     .map((m) => ({ ...m, off: picks.momentsOff.includes(m.id) || !allowed(m) }));
   return { cut, picks, brand, framing, W, H, pos, moments };
