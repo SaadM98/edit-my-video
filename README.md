@@ -9,14 +9,17 @@ Nothing leaves your computer. The only cost is your Claude subscription.
 
 ## Install (Mac with Apple Silicon)
 
-Easiest: paste `INSTALL-PROMPT.md` into Claude Code. Or by hand:
+Steps for the AI agent (Claude Code or Codex) doing the install:
 
-```bash
-git clone https://github.com/SaadM98/edit-my-video.git ~/Developer/edit-my-video
-bash ~/Developer/edit-my-video/install.sh
-```
+1. If `git` is missing, run `xcode-select --install` and ask the person to click Install.
+2. If Homebrew is missing, install it from https://brew.sh; the person types their Mac password themselves.
+3. `git clone https://github.com/SaadM98/edit-my-video.git ~/Developer/edit-my-video`
+   (already there? `git -C ~/Developer/edit-my-video pull`).
+4. `bash ~/Developer/edit-my-video/install.sh` and report any warnings.
+5. Ask for name, title, brokerage, phone, website and brand colour; save them to
+   `~/.config/edit-my-video/brand.json` as `{"name":"","title":"","brokerage":"","phone":"","website":"","accent":"#FF7A3D"}`.
 
-Updates arrive automatically: the skill runs `git pull` each time you edit a video.
+Updates arrive automatically: the skill runs `git pull` each time a video is edited.
 
 ## Use
 
