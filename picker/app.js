@@ -110,8 +110,11 @@
   function restoreBar() { if (lastBar) setBar.apply(null, lastBar); }
   function setBar(note, label, onClick, disabled) {
     lastBar = [note, label, onClick, disabled];
-    $("bar").innerHTML = '<div class="note">' + (note || "") + "</div>" +
+    var STEPS = stepsNow(), at = STEPS.findIndex(function (x) { return x[0] === step; });
+    var canBack = at > 0 && !disabled;
+    $("bar").innerHTML = (canBack ? '<button class="ghost" id="back">← Back</button>' : "") + '<div class="note">' + (note || "") + "</div>" +
       (label ? '<button class="primary" id="go"' + (disabled ? " disabled" : "") + ">" + label + "</button>" : "");
+    if (canBack) $("back").onclick = function () { go(STEPS[at - 1][0]); };
     if (label && onClick && !disabled) {
       $("go").onclick = function () {
         // Show that the click was received straight away.
