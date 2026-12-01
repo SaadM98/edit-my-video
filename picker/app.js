@@ -256,7 +256,9 @@
     setBar("Format: 9:16 for Reels, TikTok and Shorts.", "Continue →", function () {
       var f2 = feat();
       var pace = S.edit && S.edit.pace;
-      var wantPace = f2.cuts ? (pace && pace !== "off" ? pace : "relaxed") : "off";
+      // Only change the pace when the Cuts switch itself changed; never undo a deliberate "off" (e.g. home tours).
+      var wasCuts = (S.picks.features || {}).cuts !== false;
+      var wantPace = !f2.cuts ? "off" : (!wasCuts && pace === "off" ? "relaxed" : pace || "relaxed");
       var audioChanged = (S.picks.features || {}).audio !== f2.audio && !(S.picks.features && S.picks.features.audio === undefined && f2.audio);
       savePicks(["features"]).then(function () {
         if (wantPace !== pace || audioChanged) {
