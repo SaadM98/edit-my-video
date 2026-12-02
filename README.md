@@ -45,3 +45,13 @@ the final render, so what you pick is exactly what renders.
 Code: MIT. Fonts (Montserrat, Anton, Inter, Playfair Display): SIL OFL 1.1. GSAP: GreenSock
 standard no-charge licence. HyperFrames: Apache-2.0. Sound effects: Pixabay Content Licence
 (not redistributed here; read from the local HyperFrames install).
+
+## For whoever changes this skill
+
+Everyone's copy updates itself: `SKILL.md` is a tiny stub that runs `git pull` and then reads `GUIDE.md`. So:
+
+- Put instructions in `GUIDE.md`, never in `SKILL.md`. Keep `SKILL.md` as small and stable as possible: a change to it only
+  reaches people on their *next* run, while a change to `GUIDE.md`, `scripts/`, `engine/` or `picker/` reaches them on the
+  very run after the pull.
+- A change reaches people only after `git push origin main`. Their copy must be a git clone at `~/Developer/edit-my-video`
+  (what the install message does). Sandboxes that block `git pull` need the install message run again once.
