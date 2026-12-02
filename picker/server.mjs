@@ -106,6 +106,7 @@ function state() {
       final: mt("final.mp4") > mt("picks.json") ? mt("final.mp4") : 0,
     },
     jobs,
+    cutoutProgress: readJSON(P.f("cutout.progress.json"), null),
   };
 }
 

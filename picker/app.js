@@ -7,7 +7,7 @@
   var FEATURES = [
     ["cuts", "Cut long pauses and retakes", "Keeps everything you say; only removes dead air and do-overs."],
     ["captions", "Captions", "Word-by-word captions, placed clear of the app buttons."],
-    ["graphics", "Light graphics", "Opening title, name tag, info cards when you mention key points."],
+    ["graphics", "Graphics", "Big words, icons and stamps that pop up on your key lines, all through the video."],
     ["fullscreen", "Full-screen moments", "You shrink into a corner while a designed slide takes over."],
     ["zoom", "Punch-in zooms", "Quick zoom-ins between sentences that make one shot feel multi-angle."],
     ["sfx", "Sound effects", "Quiet whooshes and clicks under the graphics."],
@@ -101,11 +101,12 @@
   /** Same rule as compose.mjs: these need the speaker cutout for the whole clip. */
   function behindAllM(m) { return EMVReel.needsBehind(m); }
 
-  var cutPoll = null;
+  var cutPoll = null, cutTick = null;
   function stopAll() {
     if (clock) { clock.destroy(); clock = null; }
     if (poller) { clearInterval(poller); poller = null; }
     if (cutPoll) { clearInterval(cutPoll); cutPoll = null; }
+    if (cutTick) { clearInterval(cutTick); cutTick = null; }
     var n = $("cutnote"); if (n) n.remove();
   }
   /** Captions and graphics that sit BEHIND the speaker need their cutout. Until it is ready the preview would show them flat on top, so say so and refresh when it is done. */
@@ -115,13 +116,25 @@
     if (!needs || S.files.subject || step === "choose") return;
     var note = document.createElement("div");
     note.id = "cutnote";
-    note.innerHTML = "<b>Cutting you out…</b> Captions and graphics can only sit behind you once this is done (about a minute). Until then the preview shows them on top.";
+    note.innerHTML = "<b>Cutting you out…</b> <span id=\"cutpct\"></span> Captions and graphics can only sit behind you once this is done. Until then the preview shows them on top." +
+      "<div style=\"height:6px;border-radius:3px;background:#0f1722;margin-top:8px;overflow:hidden\"><div id=\"cutbar\" style=\"height:100%;width:3%;background:#3b82f6;transition:width .8s linear\"></div></div>" +
+      "<div id=\"cuteta\" style=\"margin-top:5px;font-size:12px;opacity:.8\">Starting…</div>";
     document.body.appendChild(note);
     if (!S.jobs.cutout || S.jobs.cutout.state !== "running") api("/api/cutout", {});
+    /** The tool reports no progress, so this is an estimate from the clip length; it holds at 95% if it runs long. */
+    cutTick = setInterval(function () {
+      var pr = S.cutoutProgress, bar = $("cutbar");
+      if (!bar) return;
+      if (!pr) { $("cuteta").textContent = "Starting…"; return; }
+      var el = (Date.now() - pr.startedAt) / 1000, frac = Math.min(0.95, el / pr.estSeconds), left = Math.max(0, Math.round(pr.estSeconds - el));
+      bar.style.width = Math.max(3, Math.round(frac * 100)) + "%";
+      $("cutpct").textContent = Math.round(frac * 100) + "%";
+      $("cuteta").textContent = left > 0 ? "About " + (left >= 60 ? Math.ceil(left / 60) + " min" : left + " s") + " left (estimate)" : "Almost done…";
+    }, 1000);
     cutPoll = setInterval(function () {
       load().then(function () {
         if (!S.files.subject) return;
-        clearInterval(cutPoll); cutPoll = null;
+        clearInterval(cutPoll); cutPoll = null; clearInterval(cutTick); cutTick = null;
         if (step !== "words") go(step); else { var n2 = $("cutnote"); if (n2) n2.remove(); }
       }, function () {});
     }, 4000);
