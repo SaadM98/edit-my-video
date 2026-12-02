@@ -5,6 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// Agent sandboxes often start with a minimal PATH that hides Homebrew; look there ourselves.
+process.env.PATH = [...new Set(["/opt/homebrew/bin", "/usr/local/bin", ...(process.env.PATH || "").split(":")])].filter(Boolean).join(":");
+
 export const TOOL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const EDITS_DIR = process.env.EMV_EDITS_DIR || path.join(os.homedir(), "Movies", "Video Edits");
 

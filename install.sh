@@ -14,6 +14,8 @@ FREE_GB=$(df -g "$HOME" | awk 'NR==2{print $4}')
 ok "macOS on Apple silicon, ${FREE_GB} GB free"
 
 step "2/6 Homebrew tools (ffmpeg, Node, uv)"
+# Some shells (agent sandboxes) do not have Homebrew on PATH even when it is installed.
+for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do [ -x "$b" ] && eval "$("$b" shellenv)"; done
 if ! command -v brew >/dev/null; then
   echo "  Homebrew is missing; installing it (your Mac password may be asked once)…"
   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || { echo "Homebrew could not be installed. Install it from https://brew.sh then run this again."; exit 1; }
