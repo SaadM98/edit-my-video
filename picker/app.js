@@ -101,9 +101,30 @@
   /** Same rule as compose.mjs: these need the speaker cutout for the whole clip. */
   function behindAllM(m) { return EMVReel.needsBehind(m); }
 
+  var cutPoll = null;
   function stopAll() {
     if (clock) { clock.destroy(); clock = null; }
     if (poller) { clearInterval(poller); poller = null; }
+    if (cutPoll) { clearInterval(cutPoll); cutPoll = null; }
+    var n = $("cutnote"); if (n) n.remove();
+  }
+  /** Captions and graphics that sit BEHIND the speaker need their cutout. Until it is ready the preview would show them flat on top, so say so and refresh when it is done. */
+  function cutoutWatch() {
+    var st = pick("style"), spec = EMVCaptions.STYLES[st];
+    var needs = (spec && spec.behind) || moments().some(function (m) { return !m.off && behindAllM(m); });
+    if (!needs || S.files.subject || step === "choose") return;
+    var note = document.createElement("div");
+    note.id = "cutnote";
+    note.innerHTML = "<b>Cutting you out…</b> Captions and graphics can only sit behind you once this is done (about a minute). Until then the preview shows them on top.";
+    document.body.appendChild(note);
+    if (!S.jobs.cutout || S.jobs.cutout.state !== "running") api("/api/cutout", {});
+    cutPoll = setInterval(function () {
+      load().then(function () {
+        if (!S.files.subject) return;
+        clearInterval(cutPoll); cutPoll = null;
+        if (step !== "words") go(step); else { var n2 = $("cutnote"); if (n2) n2.remove(); }
+      }, function () {});
+    }, 4000);
   }
 
   var lastBar = null;
@@ -138,6 +159,7 @@
     step = next;
     nav();
     ({ choose: viewChoose, cuts: viewCuts, words: viewWords, captions: viewCaptions, graphics: viewGraphics, export: viewExport })[step]();
+    cutoutWatch();
     window.scrollTo(0, 0);
   }
 

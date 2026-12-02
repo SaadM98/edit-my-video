@@ -40,12 +40,34 @@
     ].join("\n");
   }
 
+  /**
+   * One shared plan of who is where, so nothing covers anything else: photos, icons and captions each reserve
+   * the rectangles they use over time, and whatever is placed later steers away from what is already there.
+   */
+  function createLayout() {
+    var items = [];
+    return {
+      /** rectsAt(t) -> [{l,t,r,b}] for the time span t0..t1. */
+      add: function (kind, t0, t1, rectsAt) { items.push({ kind: kind, t0: t0, t1: t1, rectsAt: rectsAt }); },
+      /** Everything reserved during [t0,t1] (sampled at start, middle, end), optionally ignoring some kinds. */
+      occupied: function (t0, t1, skip) {
+        var out = [], ts = [t0, (t0 + t1) / 2, t1];
+        items.forEach(function (it) {
+          if ((skip || []).indexOf(it.kind) >= 0 || it.t1 < t0 || it.t0 > t1) return;
+          ts.forEach(function (t) { if (t >= it.t0 && t <= it.t1) out = out.concat(it.rectsAt(t)); });
+        });
+        return out;
+      },
+    };
+  }
+
   /** Build everything onto one paused timeline. o: { gsap, tl, root, data } */
   function build(o) {
     var D = o.data;
     var q = function (id) { return o.root.querySelector("#" + id); };
     var spec = global.EMVCaptions.STYLES[D.style];
     var capLayer = spec && spec.behind ? q("behind") : q("cap-top");
+    var layout = createLayout();
     global.EMVGraphics.build({
       gsap: o.gsap, tl: o.tl, W: D.W, H: D.H, duration: D.duration, words: D.words,
       moments: D.moments, theme: D.theme, accent: D.gfxAccent, brand: D.brand,
@@ -62,7 +84,7 @@
       global.EMVReel.build({
         gsap: o.gsap, tl: o.tl, W: D.W, H: D.H, duration: D.duration, words: D.words, joins: D.joins,
         moments: D.moments, punch: D.punch, hasCutout: Boolean(D.hasCutout), headTop: D.headTop, pushSpans: pushSpans,
-        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins, ramps: D.ramps, track: D.track,
+        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins, ramps: D.ramps, track: D.track, layout: layout,
         els: { frame: q("speaker-frame"), push: q("speaker-push"), speaker: q("speaker"), behind: q("behind"), front: q("gfx-front"), back: q("gfx-back"), caps: [capLayer] },
       });
     }
@@ -99,7 +121,7 @@
         busySpans: global.EMVReel ? global.EMVReel.schedule(D.moments, D.words, D.duration)
           .filter(function (p) { return p.m.type === "icon" || p.m.type === "photo"; }).map(function (p) { return [p.t0, p.t1]; }) : [],
         gsap: o.gsap, tl: o.tl, layer: capLayer, words: capWords, style: D.style, W: D.W, H: D.H,
-        accent: D.accent, fixes: D.fixes, replace: D.replace, headTop: D.headTop, track: D.track, ramps: D.ramps,
+        accent: D.accent, fixes: D.fixes, replace: D.replace, headTop: D.headTop, track: D.track, ramps: D.ramps, layout: layout,
       });
     }
   }

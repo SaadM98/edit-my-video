@@ -306,9 +306,29 @@
         img.src = (o.iconBase || "assets/icons/") + (m.name || "sparkles") + ".png";
         img.width = img.height = Math.round(sz);
         var side = m.side || (behind ? "center" : "left");
-        wrap.style.left = (side === "left" ? SAFE.left - 20 * u : side === "right" ? W - SAFE.right - sz : (W - sz) / 2) + "px";
-        // Behind: only its bottom tucks behind the head. Beside: next to the face.
-        wrap.style.top = Math.round(behind ? headY + 0.2 * sz - sz : Math.max(SAFE.top, headY + 60 * u)) + "px";
+        // Beside the face: try both sides and two heights, keep the spot that overlaps nothing already placed.
+        function iconAt(sd, hi) {
+          return { l: sd === "left" ? SAFE.left - 20 * u : sd === "right" ? W - SAFE.right - sz : (W - sz) / 2,
+            t: behind ? headY + 0.2 * sz - sz : Math.max(SAFE.top, headY + (hi === 2 ? -1.7 * sz : hi ? -0.55 * sz : 60 * u)) };
+        }
+        if (!behind && o.layout) {
+          var taken = o.layout.occupied(s.t0, s.t1, ["icon"]), bestC = 9, pick = { sd: side, hi: false };
+          [[side, false], [side === "left" ? "right" : "left", false], [side, true], [side === "left" ? "right" : "left", true], [side, 2], [side === "left" ? "right" : "left", 2]].forEach(function (c, ci) {
+            var pt = iconAt(c[0], c[1]), r = { l: pt.l, t: pt.t, r: pt.l + sz, b: pt.t + sz }, w = 0;
+            taken.forEach(function (q) { var ow = Math.max(0, Math.min(r.r, q.r) - Math.max(r.l, q.l)), oh = Math.max(0, Math.min(r.b, q.b) - Math.max(r.t, q.t)); w = Math.max(w, (ow * oh) / (sz * sz)); });
+            if (w + ci * 0.02 < bestC) { bestC = w + ci * 0.02; pick = { sd: c[0], hi: c[1] }; }
+          });
+          side = pick.sd;
+          var at0 = iconAt(side, pick.hi);
+          wrap.style.left = at0.l + "px"; wrap.style.top = Math.round(at0.t) + "px";
+        } else {
+          var at1 = iconAt(side, false);
+          wrap.style.left = at1.l + "px"; wrap.style.top = Math.round(at1.t) + "px";
+        }
+        if (o.layout) {
+          var ix = parseFloat(wrap.style.left), iy = parseFloat(wrap.style.top);
+          o.layout.add("icon", s.t0, s.t1, function () { return [{ l: ix, t: iy, r: ix + sz, b: iy + sz }]; });
+        }
         tl.fromTo(wrap, { scale: 0, rotation: -18, opacity: 0 }, { scale: 1, rotation: 0, opacity: 1, duration: 0.4, ease: "back.out(2.2)" }, s.t0);
         tl.fromTo(img, { y: 0 }, { y: -18 * u, duration: Math.max(0.3, (s.t1 - s.t0 - 0.5) / 2), ease: "sine.inOut", yoyo: true, repeat: 1 }, s.t0 + 0.4);
         tl.to(wrap, { scale: 0, opacity: 0, duration: 0.18, ease: "back.in(2)" }, s.t1 - 0.18);
@@ -325,7 +345,15 @@
         var m = s.m, srcs = [].concat(m.src || []);
         if (!srcs.length) return;
         var layout = photoLayout(m, o.hasCutout && E.behind);
+        var wantFront = layout === "cards";   // cards: beside the speaker, in front of everything (also the fallback without a cutout)
+        if (wantFront) layout = "float";
         var dur = s.t1 - s.t0;
+        var reg = o.layout;
+        var ASPECT = 0.8;                     // a photo card is about this much taller than wide (incl. its frame)
+        function overlap(a, b) {
+          var w = Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)), h = Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+          return (w * h) / Math.max(1, (a.r - a.l) * (a.b - a.t));
+        }
         function card(parent, src, w) {
           var c = el("div", "r-photo r-pcard", parent);
           var img = el("img", "", c);
@@ -401,11 +429,14 @@
             [front, back].forEach(function (c) { c.style.visibility = "hidden"; c.style.left = "0px"; c.style.top = "0px"; });
             function at(t) {
               var th = th0 + (2 * Math.PI * (t - s.t0)) / period, d = Math.sin(th), p = who(t);
-              var cy = Math.min(0.5 * H, p.top + 0.35 * p.ph);
+              // Centre the ring on the body, below the face: even the cards in front pass the chest or hips, never the head.
+              var headH = Math.max(0.045 * H, Math.min(0.14 * H, 0.17 * p.ph));
+              var cy = Math.min(0.78 * H - 0.075 * H, Math.max(p.top + 0.6 * p.ph, p.top + 1.3 * headH + 0.55 * cw * ASPECT + 0.075 * H));
               var rx = Math.min(0.4 * W, Math.max(0.3 * W, (p.right - p.left) * 0.8)) ;
               return { d: d, x: p.cx + rx * Math.cos(th) - cw / 2, y: cy + 0.075 * H * d - (cw * 0.75) / 2, scale: 0.78 + 0.3 * (d + 1) / 2, opacity: 1,
                 rotation: -Math.cos(th) * 7, rotationY: -Math.cos(th) * 30, transformPerspective: 900 };
             }
+            if (reg) reg.add("photo", s.t0, s.t1, function (t) { var c = at(t), sz = cw * c.scale; return [{ l: c.x + cw / 2 - sz / 2, t: c.y + cw * ASPECT / 2 - sz * ASPECT / 2, r: c.x + cw / 2 + sz / 2, b: c.y + cw * ASPECT / 2 + sz * ASPECT / 2 }]; });
             var step = 1 / 12, side = null, popT = s.t0 + i * 0.12;
             var f0 = at(s.t0);
             [front, back].forEach(function (c) { tl.set(c, { x: f0.x, y: f0.y, scale: f0.scale, rotation: f0.rotation, rotationY: f0.rotationY, transformPerspective: 900, opacity: 0 }, s.t0 - 0.02); });
@@ -430,18 +461,26 @@
         }
 
         if (layout === "float") {
-          var fcw = (portrait ? 0.34 : 0.26) * W, k = Math.min(3, srcs.length);
+          var fcw = (portrait ? 0.3 : 0.24) * W, k = Math.min(3, srcs.length);
+          var useBehind = o.hasCutout && E.behind && !wantFront;
+          var iconsNow = reg ? reg.occupied(s.t0, s.t1, ["photo", "caption"]) : [];
           srcs.slice(0, k).forEach(function (src, i) {
-            var useBehind = o.hasCutout && E.behind;
             var c = card(useBehind ? E.behind : E.front, src, fcw);
             c.style.visibility = "hidden"; c.style.left = "0px"; c.style.top = "0px";
-            var sgn = i % 2 === 0 ? 1 : -1, lvl = Math.floor(i / 2);
-            function at(t) {
-              var p = who(t), bob = Math.sin((t - s.t0) * 2.1 + i) * 12 * u;
-              var cx = sgn > 0 ? Math.min(W - SAFE.right - fcw / 2, p.right + fcw * 0.12) : Math.max(SAFE.left + fcw / 2, p.left - fcw * 0.12);
-              var cy = p.top + p.ph * (0.12 + 0.3 * lvl) + (portrait ? 0 : 0) + bob;
-              return { x: cx - fcw / 2, y: Math.max(SAFE.top, cy) , rotation: sgn * 6 - lvl * 3 * sgn };
+            var lvl = Math.floor(i / 2);
+            // Left/right alternate, but a side that an icon already uses is skipped.
+            function geoAt(t, sgn) {
+              var p = who(t), bob = Math.sin((t - s.t0) * 2.1 + i) * 10 * u;
+              var tuck = useBehind ? 0.38 : 0.5, gap = useBehind ? 0 : 0.03 * W;   // behind the speaker: tucked a little; in front: fully beside them
+              var cx = sgn > 0 ? Math.min(W - SAFE.right - fcw / 2, p.right + fcw * tuck + gap) : Math.max(SAFE.left + fcw / 2, p.left - fcw * tuck - gap);
+              var cy = Math.min(0.74 * H, p.top + p.ph * (0.42 + 0.28 * lvl)) + bob;   // chest height and lower: never beside the face
+              return { x: cx - fcw / 2, y: Math.max(SAFE.top, cy - fcw * ASPECT / 2), rotation: sgn * 6 - lvl * 3 * sgn };
             }
+            var pref = i % 2 === 0 ? 1 : -1, mid = (s.t0 + s.t1) / 2, sgn = pref;
+            var clash = function (sg) { var g0 = geoAt(mid, sg), r = { l: g0.x, t: g0.y, r: g0.x + fcw, b: g0.y + fcw * ASPECT }, w = 0; iconsNow.forEach(function (q) { w = Math.max(w, overlap(r, q)); }); return w; };
+            if (clash(pref) > clash(-pref) + 0.05) sgn = -pref;
+            function at(t) { return geoAt(t, sgn); }
+            if (reg) reg.add("photo", s.t0, s.t1, function (t) { var g1 = at(t); return [{ l: g1.x, t: g1.y, r: g1.x + fcw, b: g1.y + fcw * ASPECT }]; });
             var f0 = at(s.t0 + i * 0.18);
             tl.set(c, { visibility: "visible", x: f0.x, y: f0.y, rotation: f0.rotation, scale: 0, opacity: 0 }, s.t0 + i * 0.18);
             follow(c, s.t0 + i * 0.18, s.t1, at);
@@ -452,20 +491,6 @@
           return;
         }
 
-        // cards: tilted cards popping in front (the original look)
-        srcs.forEach(function (src, i) {
-          var cd = el("div", "r-photo", E.front);
-          show(cd, s.t0 + i * 0.25, s.t1);
-          var img = el("img", "", cd);
-          img.src = (o.photoBase || "assets/") + src;
-          var w = (portrait ? 560 : 420) * u;
-          cd.style.width = w + "px";
-          cd.style.left = Math.round((W - w) / 2 + (i - (srcs.length - 1) / 2) * 150 * u) + "px";
-          cd.style.top = Math.round(SAFE.top + i * 30 * u) + "px";
-          var rot = i % 2 ? 7 : -6;
-          tl.fromTo(cd, { scale: 0.4, rotation: rot * 3, opacity: 0, y: 200 * u }, { scale: 1, rotation: rot, opacity: 1, y: 0, duration: 0.45, ease: "back.out(1.6)" }, s.t0 + i * 0.25);
-          tl.to(cd, { y: -40 * u, opacity: 0, duration: 0.2, ease: "power2.in" }, s.t1 - 0.2);
-        });
       },
       mono: function (s) {
         tl.fromTo(E.frame, { filter: "grayscale(0)" }, { filter: "grayscale(1)", duration: 0.05 }, s.t0);

@@ -298,22 +298,45 @@
         while (ln.row.offsetWidth > tw && size > base * 0.03 && guard++ < 80) { size -= 2; ln.row.style.fontSize = size + "px"; }
       });
       var bw = inner.offsetWidth, bh = inner.offsetHeight;
-      // Where: tucked behind the head if there is room above it, else beside it. Alternates so it never feels repeated.
-      function place(t, variant) {
+      // Where: behind the speaker, around them, never over their face. Three spots (above the head, left, right) are
+      // scored by how much they would overlap the head (heavily) and the body (a little); the best one wins. The
+      // layer sits BEHIND the cut-out speaker, so overlap only ever hides text, never the face, but hidden words
+      // cannot be read, so we avoid it.
+      var lastBig = lines.length ? lines[lines.length - 1].big : true;
+      function geo(t) {
         var p = A.at(t), ph = p.bottom - p.top;
         var headH = Math.max(0.045 * H, Math.min(0.14 * H, 0.17 * ph)), headW = headH * 0.8;
-        var x, y;
-        if (variant === "above") { x = p.cx; y = p.top + 0.1 * headH - bh / 2; }
-        else { var sgn = variant === "left" ? -1 : 1; x = p.cx + sgn * ((p.right - p.left) / 2 + bw / 2 - 0.2 * headW); y = p.top + 0.95 * headH - bh / 2; }
+        return { p: p, headH: headH, head: { l: p.cx - headW / 2, t: p.top, r: p.cx + headW / 2, b: p.top + headH }, body: { l: p.left, t: p.top, r: p.right, b: p.bottom } };
+      }
+      function frac(a, b) {
+        var w = Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)), h = Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
+        return (w * h) / Math.max(1, (a.r - a.l) * (a.b - a.t));
+      }
+      function place(t, variant) {
+        var q = geo(t), p = q.p, x, y;
+        if (variant === "above" || variant === "aboveL" || variant === "aboveR") {
+          // Above the head, centred or nudged to a side (to dodge a photo or icon). A small last word stays fully above the head.
+          x = p.cx + (variant === "aboveL" ? -0.16 * W : variant === "aboveR" ? 0.16 * W : 0);
+          y = p.top + (lastBig ? 0.1 : -0.12) * q.headH - bh;
+        }
+        else { var sgn = variant === "left" ? -1 : 1; x = p.cx + sgn * ((p.right - p.left) / 2 + bw / 2 - 0.2 * (q.head.r - q.head.l)); y = p.top + 0.95 * q.headH - bh / 2; }
         x = Math.max(SL + bw / 2, Math.min(W - SR - bw / 2, x));
         y = Math.max(0.08 * H, Math.min(0.78 * H - bh, y));
         return { x: Math.round(x - bw / 2), y: Math.round(y) };
       }
-      var variant = ["above", "right", "above", "left"][gi % 4];
-      var topRoom = A.at(g.start).top - 0.1 * Math.max(0.045 * H, Math.min(0.14 * H, 0.17 * (p0.bottom - p0.top))) - bh;
-      if (variant === "above" && topRoom < 0.06 * H) variant = gi % 8 < 4 ? "right" : "left";
+      var taken = o.layout ? o.layout.occupied(g.start, g.end, ["caption"]) : []; // photos / icons already placed in this time span
+      function cost(t, variant) {
+        var q = geo(t), at = place(t, variant), rect = { l: at.x, t: at.y, r: at.x + bw, b: at.y + bh };
+        var clash = 0;
+        taken.forEach(function (r) { clash = Math.max(clash, frac(rect, r)); });
+        return 3 * frac(rect, q.head) + 0.5 * frac(rect, q.body) + 4 * clash;
+      }
+      var order = [["above", "aboveL", "aboveR", "right", "left"], ["aboveR", "above", "aboveL", "right", "left"], ["above", "aboveR", "aboveL", "left", "right"], ["aboveL", "above", "aboveR", "left", "right"]][gi % 4];
+      var mid = (g.start + g.end) / 2, variant = order[0], best = 9;
       if (!A.has) variant = "above";
+      else order.forEach(function (v, i) { var c = cost(mid, v) + i * 0.04; if (c < best) { best = c; variant = v; } });
       (o.ramps || []).forEach(function (r) { if (g.start < r.start && g.end > r.start - 0.05) g.end = Math.max(g.start + 0.2, r.start - 0.05); });
+      if (o.layout) o.layout.add("caption", g.start, g.end, function (t) { var pl = place(Math.min(Math.max(t, g.start), g.end), variant); return [{ l: pl.x, t: pl.y, r: pl.x + bw, b: pl.y + bh }]; });
       var step = A.step, t0 = Math.max(0, g.start - 0.03);
       var first = place(g.start, variant);
       tl.set(box, { x: first.x, y: first.y, width: bw, height: bh, visibility: "visible" }, t0);
@@ -328,7 +351,7 @@
         tl.fromTo(it.span, { yPercent: 55, opacity: 0, scale: it.big ? 0.65 : 1, filter: "blur(5px)" },
           { yPercent: 0, opacity: 1, scale: 1, filter: "blur(0px)", duration: it.big ? 0.24 : 0.17, ease: it.big ? "back.out(2.4)" : "power3.out" }, Math.max(0, it.w.start - 0.03));
       });
-      var fade = Math.min(0.12, (g.end - g.start) / 4);
+      var fade = Math.min(0.06, (g.end - g.start) / 4); // quick, so two groups are never on screen together
       tl.to(inner, { opacity: 0, duration: fade, ease: "power2.in" }, g.end - fade);
       tl.set(box, { visibility: "hidden" }, g.end);
     }

@@ -72,6 +72,13 @@ the order spoken). `layout`:
 - `cards` — tilted cards popping in front (used automatically when there is no cutout).
 `float`/`orbit`/`backdrop` need the cutout (`cutout.mjs`). Vary layouts through a video; 2–4 photo moments, not more.
 
+**Nothing covers anything else.** The engine keeps one shared plan of who is where (`createLayout` in `engine/scene.js`):
+photos, icons and captions each reserve the space they use over time, and whatever is placed later steers around it.
+Captions go just above the head (centred or nudged sideways), or beside it, scored so they never sit on the face;
+photos orbit/float at chest and hip height, never at the face; icons pick a free spot (sides or the sky above); big
+bursts and black screens replace captions while they are up. If you add or move a moment by hand, keep this in mind:
+give it a different time from other big moments rather than stacking them.
+
 **One world, not stickers.** Everything should feel shot in the same place: words tucked behind the speaker and
 moving with them, photos orbiting or standing behind them, ramps with a whoosh and a landing thump, one theme and
 one accent colour through the whole video, never two big things at once, and only facts the

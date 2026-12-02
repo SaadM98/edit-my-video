@@ -36,6 +36,8 @@ function startJob(name, steps) {
     }
     job.state = "done";
     job.ended = Date.now();
+    // New cut or framing: rebuild the speaker cutout in the background so captions can sit behind them again.
+    if ((name === "cut" || name === "camera") && !(jobs.cutout && jobs.cutout.state === "running")) startJob("cutout", [["cutout.mjs"]]);
   })();
   return job;
 }
