@@ -97,6 +97,17 @@ Cutting is deliberately LENIENT (pace `relaxed`, the default). Auto cuts are onl
 start/end, and spoken markers like "cut that out". Ums, breaths, short pauses and small stumbles
 STAY. Only if the user asks for a tighter edit: `--pace natural` (also ums) or `--pace tight`.
 
+**Retakes, automatically first.** People record a line, dislike it, and say it again. Run the take picker:
+
+```bash
+node $T/scripts/takes.mjs "$P"            # lists every group of repeated attempts and which one to keep
+node $T/scripts/takes.mjs "$P" --apply    # cuts the losers of every HIGH-confidence group (abandoned starts, shorter or stumbled
+                                          # attempts followed by a better, later one). Deliberate repetition is never touched.
+```
+
+It scores each attempt (finished sentence, full length, no stumbles or ums, later beats earlier) and prints `KEEP` / `cut`
+lines. Apply the HIGH ones, then read each `REVIEW` group yourself against the transcript and cut by hand if you agree.
+
 Big mess-ups are your judgement. Read all of `$P/transcript.md` (`word#N` = `wN`) and every HINT.
 Cut only clear mess-ups — the speaker starts a sentence, flubs it, stops and says it again:
 keep the SECOND (good) take, cut the first attempt and the stop after it.
@@ -173,6 +184,20 @@ small words), `stack` (stacked mixed sizes, colour keywords), `negative` (stacke
 words). Older: behind pop highlight clean luxury. All placement stays inside the Reels/TikTok/Shorts
 safe area automatically.
 
+## 5b. Styles: six, each decides how the video comes out
+The page's first step has the video type, then **Style**. Six styles, grouped by what the finished video contains (the person picks; never pick for them):
+
+| Style | Contains | What it adds from the spoken words (`engine/feel.js`) |
+|---|---|---|
+| Simple & clean | captions only | nothing else; plain look |
+| Bold & loud | graphics + full-screen moments | up to 6 big-word moments, impact shakes, one full-screen statement, a SOLD / PRICE DROP / JUST LISTED stamp **only if said**; punchy colour, flash transitions |
+| Numbers & market | graphics + full-screen moments | number cards on figures said, one full-screen takeaway; cool colour |
+| Listing showcase | graphics + photos / B-roll | photos float in, big words, stamp or OPEN HOUSE banner **only if said**; warm colour, whip transitions |
+| Luxury & cinematic | photos / B-roll | photos as a backdrop, serif captions, cinematic colour, dip-to-black |
+| Home tour | graphics + photos / B-roll | room names, whips between clips |
+
+Choosing a style turns the matching switches on or off (graphics / full-screen / photos) and writes its graphics to `moments.json` marked `"auto": true`. Only auto moments are replaced when the style changes; yours are never touched and an auto graphic never lands on top of one of yours. You still draft the real, meaningful graphics in step 5 (names, prices, room labels); the style fills in around them. After the style the person picks the caption look and the extras (colour look, transitions, music).
+
 ## 6. Open the page, then stop
 
 ```bash
@@ -189,6 +214,17 @@ Instagram/TikTok buttons sit. After you open it, say only what the golden rule s
 
 Before opening, also: proofread (step 4: fix names/places speech-to-text got wrong) and write `$P/post.txt` (step 7).
 
+## 6b. What happens at Export (so you can explain it; never run it yourself)
+
+When the person presses Export the page runs `compose.mjs`, which: levels every sound effect against THIS speaker's measured
+voice (a hit is never louder than the person talking; crowded or repeated cues are thinned to under ~14 a minute), renders,
+then `finish.mjs` adds the music bed if they chose one (it ducks under the voice, fades in and out) and sets the final
+loudness to −14 LUFS / −1.5 dBTP with the picture copied untouched, then `qa.mjs` writes `qa.json`: loudness and true peak,
+length vs the cut, pauses left in the speech, a black first/last frame (flashes at the loop point), sound effects louder than
+the voice, and how busy the graphics are. The page shows the result as a **Quality check** card. Warnings are advice, never a block.
+**Music** is the person's own file, chosen in the Extras step (`picks.music`); never download or pick music for them.
+After a later export, if they ask "is it good?", read `$P/qa.json` to the person in plain words.
+
 ## 7. Post caption (written before you open the page, shown in the Export step with a Copy button)
 
 Write `$P/post.txt`:
@@ -197,6 +233,15 @@ Write `$P/post.txt`:
 - A call to action they said, or a soft one if they didn't.
 - 8–12 hashtags: local, topic, broad.
 No invented numbers, prices or claims.
+
+## Rules learned from other editors (ghost-editor and others) that apply here
+
+- Restraint reads as expensive: most transitions are hard cuts, a big graphic every 4–8 s, audible sound effects under
+  the graphics and not on every cut. Snap zooms between takes of the same line, never crossfades.
+- Cut on word times, never on caption timing; leave 0.1–0.15 s before the first word and 0.2–0.3 s after the last.
+- Never lift the finished mix: loudness is set once, at the end (`finish.mjs`); sound effects are only ever turned down.
+- Only the speaker's own words, photos and music. Never invent facts and never fetch stock media or music for them.
+- A black first or last frame flashes when the video loops: the QA check catches it.
 
 ## Later changes
 

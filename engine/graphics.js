@@ -35,9 +35,10 @@
     };
   }
 
-  var DEFAULT_LEN = { hook: 2.6, lower: 3.4, callout: 2.8, stat: 3, listing: 4.4, location: 2.8, list: 5, big: 3.4, cta: 3.6, push: 3 };
+  var DEFAULT_LEN = { hook: 2.6, lower: 3.4, callout: 2.8, stat: 3, listing: 4.4, location: 2.8, list: 5, big: 3.4, cta: 3.6, push: 3,
+    compare: 3.8, roomtag: 2.6, banner: 3.2, checklist: 4.8 };
   var TAKEOVER = { list: 1, big: 1, cta: 1 };
-  var CARD = { lower: 1, callout: 1, stat: 1, listing: 1, location: 1 };
+  var CARD = { lower: 1, callout: 1, stat: 1, listing: 1, location: 1, compare: 1, roomtag: 1, banner: 1, checklist: 1 };
 
   /** Resolve each moment to {t0, t1}; takeovers never overlap; cards replace each other. */
   function schedule(moments, words, duration) {
@@ -95,7 +96,9 @@
         list.push({ t: Math.max(s.t0, s.t1 - 0.6), name: "whoosh-short", vol: 0.25 });
         s.items.forEach(function (it) { list.push({ t: it.t, name: "click-soft", vol: 0.4 }); });
       } else if (type === "hook") list.push({ t: s.t0 + 0.1, name: "whoosh", vol: 0.3 });
-      else if (type === "stat" || type === "listing") list.push({ t: s.t0, name: "click", vol: 0.25 });
+      else if (type === "stat" || type === "listing" || type === "compare") list.push({ t: s.t0, name: "click", vol: 0.25 });
+      else if (type === "banner") list.push({ t: s.t0, name: "whoosh-short", vol: 0.3 });
+      else if (type === "checklist") s.items.forEach(function (it) { list.push({ t: it.t, name: "click-soft", vol: 0.3 }); });
       else list.push({ t: s.t0, name: "click-soft", vol: 0.35 });
     });
     return list.filter(function (c) { return c.t >= 0 && c.t < o.duration - 0.2; });
@@ -397,6 +400,89 @@
         revealLines(place, t0 + 0.12, null, { dur: 0.8, ease: "expo.out" });
         tl.to(g, { opacity: 0, y: -12 * u, duration: 0.26, ease: "power2.in" }, t1 - 0.28);
       },
+      // Market updates: "this month vs last month", before and after, asking vs sold. valueA/valueB count up; change is the pill.
+      compare: function (s) {
+        var m = s.m, t0 = s.t0, t1 = s.t1;
+        if (!T.blocks) scrim(shade, t0, t1);
+        var g = el("div", "g-cmp", E.front);
+        g.style.left = SAFE.left + "px";
+        g.style.top = cardY + "px";
+        g.style.width = maxTextW + "px";
+        show(g, t0, t1);
+        var row = el("div", "g-cmp-row", g);
+        var cols = [[m.labelA || "Before", m.valueA, false], [m.labelB || "Now", m.valueB, true]].map(function (c) {
+          var col = el("div", "g-cmp-col" + (c[2] ? " g-cmp-b" : ""), row);
+          var lab = label(col, c[0], false);
+          var mask = el("div", "g-mask", col);
+          var num = el("div", "g-cmp-num", mask);
+          return { col: col, lab: lab, mask: mask, num: num, value: c[1], b: c[2] };
+        });
+        el("div", "g-cmp-arrow", row, "→");
+        var pill = m.change ? el("div", "g-cmp-pill" + (m.trend === "down" ? " g-down" : ""), g, esc((m.trend === "down" ? "↓ " : m.trend === "up" ? "↑ " : "") + m.change)) : null;
+        cols.forEach(function (c, i) { countUp(c.num, c.value, t0 + 0.1 + i * 0.35, 1.2); });
+        // Both numbers share one size that fits the width (long values like "$1,120,000" shrink).
+        fitBlock(cols.map(function (c) { return c.num; }), (maxTextW - 150 * u) / 2, 190 * u, 48 * u);
+        hideCaps(t0, t1); // the numbers say the words
+        cols.forEach(function (c, i) {
+          tl.fromTo(c.num, { yPercent: 100 }, { yPercent: 0, duration: 0.7, ease: "expo.out" }, t0 + 0.05 + i * 0.3);
+          tl.fromTo(c.lab, { opacity: 0 }, { opacity: 1, duration: 0.4 }, t0 + 0.2 + i * 0.3);
+        });
+        if (pill) tl.fromTo(pill, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(2)" }, t0 + 1.1);
+        tl.to(g, { opacity: 0, duration: 0.26, ease: "power2.in" }, t1 - 0.28);
+      },
+      // Tours: a small room label that sweeps in ("01 · KITCHEN").
+      roomtag: function (s) {
+        var m = s.m, t0 = s.t0, t1 = s.t1;
+        if (!T.blocks) scrim(shade, t0, t1);
+        hideCaps(t0, t1); // the room name says the words
+        var g = el("div", "g-room", E.front);
+        g.style.left = SAFE.left + "px";
+        g.style.top = cardY + "px";
+        show(g, t0, t1);
+        if (m.n) label(g, String(m.n).padStart(2, "0") + (m.sub ? "  ·  " + m.sub : ""), true);
+        else if (m.sub) label(g, m.sub, true);
+        var name = maskLines(g, [m.text || m.place || ""], "g-room-mask");
+        fitBlock(name, maxTextW, 150 * u, 70 * u);
+        var rl = rule(g, "g-room-rule");
+        revealLines(name, t0 + 0.05, null, { dur: 0.75, ease: "expo.out" });
+        tl.fromTo(rl, { scaleX: 0 }, { scaleX: 1, duration: 0.9, ease: "expo.inOut" }, t0 + 0.1);
+        tl.to(g, { opacity: 0, x: -24 * u, duration: 0.28, ease: "power2.in" }, t1 - 0.3);
+      },
+      // "JUST LISTED", "OPEN HOUSE", "PRICE REDUCED", "SOLD" ribbon across the top, with a line under it.
+      banner: function (s) {
+        var m = s.m, t0 = s.t0, t1 = s.t1;
+        var b = el("div", "g-banner", E.front);
+        b.style.top = SAFE.top + "px";
+        b.style.paddingLeft = SAFE.left + "px";
+        show(b, t0, t1);
+        var main = el("div", "g-banner-main", b, esc(m.text || "JUST LISTED"));
+        var sub = m.sub ? el("div", "g-banner-sub", b, esc(m.sub)) : null;
+        tl.fromTo(b, { clipPath: "inset(0% 100% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.6, ease: "expo.inOut" }, t0);
+        tl.fromTo(main, { opacity: 0, x: -30 * u }, { opacity: 1, x: 0, duration: 0.5, ease: "power3.out" }, t0 + 0.25);
+        if (sub) tl.fromTo(sub, { opacity: 0 }, { opacity: 1, duration: 0.5 }, t0 + 0.55);
+        tl.to(b, { clipPath: "inset(0% 0% 0% 100%)", duration: 0.4, ease: "power3.in" }, t1 - 0.4);
+      },
+      // Features ticked off as they are said: items [{text, at}] (or evenly spaced).
+      checklist: function (s) {
+        var m = s.m, t0 = s.t0, t1 = s.t1;
+        if (!T.blocks) scrim(shade, t0, t1);
+        var g = el("div", "g-chk", E.front);
+        g.style.left = SAFE.left + "px";
+        g.style.top = cardY + "px";
+        g.style.maxWidth = maxTextW + "px";
+        show(g, t0, t1);
+        hideCaps(t0, t1); // the list says the words
+        var head = m.title ? label(g, m.title, true) : null;
+        if (head) tl.fromTo(head, { opacity: 0 }, { opacity: 1, duration: 0.4 }, t0 + 0.1);
+        s.items.forEach(function (it) {
+          var row = el("div", "g-chk-row", g);
+          var tick = el("div", "g-chk-tick", row, "✓");
+          var tx = el("div", "g-chk-text", row, esc(it.text));
+          tl.fromTo(row, { opacity: 0, x: -22 * u }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out" }, it.t);
+          tl.fromTo(tick, { scale: 0 }, { scale: 1, duration: 0.4, ease: "back.out(3)" }, it.t + 0.12);
+        });
+        tl.to(g, { opacity: 0, duration: 0.28, ease: "power2.in" }, t1 - 0.3);
+      },
       push: function (s) {
         tl.fromTo(E.push, { scale: 1 }, { scale: 1.08, duration: Math.max(0.6, s.t1 - s.t0 - 0.4), ease: "sine.inOut" }, s.t0);
         tl.to(E.push, { scale: 1, duration: 0.4, ease: "power2.inOut" }, s.t1 - 0.4);
@@ -529,6 +615,34 @@
       ".g-dot{background:var(--g-acc)}",
       ".g-ring{border:" + c(2) + " solid var(--g-acc)}",
       ".g-loc .g-line{font-family:var(--g-disp);font-weight:var(--g-dispw);font-style:var(--g-style);text-transform:var(--g-case);color:#fff;letter-spacing:-0.025em;line-height:.95}",
+      // compare
+      ".g-cmp{position:absolute;visibility:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:" + c(18) + "}",
+      ".g-cmp-row{display:flex;align-items:flex-end;gap:" + c(28) + "}",
+      ".g-cmp-col{display:flex;flex-direction:column;gap:" + c(6) + "}",
+      ".g-cmp-num{font-family:var(--g-num);font-weight:var(--g-numw);font-style:var(--g-style);font-size:" + c(190) + ";line-height:.86;letter-spacing:-0.03em;color:rgba(255,255,255,.62);white-space:nowrap;font-variant-numeric:tabular-nums}",
+      ".g-cmp-b .g-cmp-num{color:#fff}",
+      ".g-cmp-arrow{font-family:var(--g-num);font-weight:900;font-size:" + c(110) + ";line-height:1;color:var(--g-acc);padding-bottom:" + c(14) + "}",
+      ".g-cmp-pill{font-family:var(--g-num);font-weight:900;font-size:" + c(64) + ";letter-spacing:.02em;color:#0B0B0B;background:var(--g-acc);padding:" + c(6) + " " + c(24) + " " + c(10) + ";border-radius:" + c(8) + "}",
+      ".g-cmp-pill.g-down{background:#FF453A;color:#fff}",
+      ".g-theme-bold .g-cmp-num,.g-theme-bold .g-cmp-b .g-cmp-num{color:#0B0B0B}",
+      // roomtag
+      ".g-room{position:absolute;visibility:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:" + c(10) + "}",
+      ".g-room .g-line{font-family:var(--g-disp);font-weight:var(--g-dispw);font-style:var(--g-style);text-transform:uppercase;color:#fff;letter-spacing:-0.02em;line-height:.95;text-shadow:0 " + c(2) + " " + c(24) + " rgba(0,0,0,.35)}",
+      ".g-room-rule{width:" + c(360) + ";height:" + c(6) + ";background:var(--g-acc);transform-origin:0 50%}",
+      ".g-theme-bold .g-room .g-line{color:#0B0B0B;text-shadow:none}",
+      // banner
+      ".g-banner{position:absolute;left:0;visibility:hidden;width:92%;box-sizing:border-box;padding:" + c(30) + " " + c(60) + " " + c(34) + " 0;background:var(--g-acc);display:flex;flex-direction:column;gap:" + c(6) + "}",
+      ".g-banner-main{font-family:var(--g-num);font-weight:900;font-size:" + c(150) + ";line-height:.9;letter-spacing:-0.01em;text-transform:uppercase;color:#0B0B0B;white-space:nowrap}",
+      ".g-banner-sub{font-family:'Barlow';font-weight:700;font-size:" + c(44) + ";letter-spacing:.04em;text-transform:uppercase;color:rgba(11,11,11,.78)}",
+      ".g-theme-luxury .g-banner{background:#0B0B0B;border-top:" + c(3) + " solid #F4F1EB;border-bottom:" + c(3) + " solid #F4F1EB}",
+      ".g-theme-luxury .g-banner-main{color:#F4F1EB;font-family:'Bodoni Moda';font-weight:500;font-style:italic}",
+      ".g-theme-luxury .g-banner-sub{color:rgba(244,241,235,.7)}",
+      // checklist
+      ".g-chk{position:absolute;visibility:hidden;display:flex;flex-direction:column;align-items:flex-start;gap:" + c(16) + "}",
+      ".g-chk-row{display:flex;align-items:center;gap:" + c(22) + "}",
+      ".g-chk-tick{width:" + c(64) + ";height:" + c(64) + ";border-radius:" + c(14) + ";background:var(--g-acc);color:#0B0B0B;font-weight:900;font-size:" + c(46) + ";display:flex;align-items:center;justify-content:center;flex:none}",
+      ".g-chk-text{font-family:var(--g-disp);font-weight:var(--g-dispw);font-style:var(--g-style);text-transform:var(--g-case);font-size:" + c(76) + ";line-height:1;color:#fff;letter-spacing:-0.02em;text-shadow:0 " + c(2) + " " + c(24) + " rgba(0,0,0,.4)}",
+      ".g-theme-bold .g-chk-text{color:#0B0B0B;text-shadow:none}",
       // takeover panel
       ".g-panel{position:absolute;inset:0;visibility:hidden;background:var(--g-panel);overflow:hidden;color:var(--g-ink)}",
       ".g-water{position:absolute;left:" + c(-30) + ";top:52%;font-family:'Barlow';font-weight:900;font-size:" + c(560) + ";line-height:.8;letter-spacing:-0.05em;color:var(--g-ink);opacity:.055;white-space:nowrap}",

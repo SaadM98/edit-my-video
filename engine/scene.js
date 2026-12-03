@@ -14,17 +14,48 @@
 (function (global) {
   "use strict";
 
-  /** Static markup. o: { D, video, cutout, cutoutStart?, cutoutDur?, pos } */
+  /**
+   * Colour looks (grades). Each one is a CSS filter on the footage plus optional overlays: a two-colour tint
+   * (top, bottom), a vignette and film grain. Because the preview page and the render both run this file,
+   * what you see is what you export. Changing a look never needs a re-cut.
+   */
+  var LOOKS = {
+    natural:   { label: "Natural",   note: "As filmed" },
+    clean:     { label: "Clean",     note: "Crisp and bright", filter: "contrast(1.06) saturate(1.1) brightness(1.03)" },
+    warm:      { label: "Warm",      note: "Sunny, friendly", filter: "contrast(1.05) saturate(1.12) sepia(.1) brightness(1.03)", tint: ["#ff9a3c", "#ffb866", "soft-light", 0.3] },
+    cool:      { label: "Cool",      note: "Modern, calm", filter: "contrast(1.06) saturate(1.05) brightness(1.02)", tint: ["#3c7bff", "#6aa0ff", "soft-light", 0.28] },
+    cinematic: { label: "Cinematic", note: "Teal and orange, moody", filter: "contrast(1.16) saturate(1.1) brightness(.97)", tint: ["#00a3c4", "#ff8a3c", "soft-light", 0.4], vignette: 0.45 },
+    film:      { label: "Film",      note: "Faded, grain, soft corners", filter: "contrast(.96) saturate(.88) sepia(.16) brightness(1.04)", vignette: 0.35, grain: 0.3 },
+    golden:    { label: "Golden hour", note: "Late-afternoon glow", filter: "contrast(1.04) saturate(1.2) sepia(.18) brightness(1.04)", tint: ["#ffb347", "#ff7a3c", "soft-light", 0.4], vignette: 0.25 },
+    punchy:    { label: "Punchy",    note: "Vivid and bold", filter: "contrast(1.2) saturate(1.32) brightness(1.01)" },
+    mono:      { label: "Black & white", note: "Dramatic", filter: "grayscale(1) contrast(1.2) brightness(1.02)", vignette: 0.3, grain: 0.12 },
+  };
+  var GRAIN = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.4 -.2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>\")";
+
+  function lookOf(key) { return LOOKS[key] || LOOKS.natural; }
+
+  /** Overlays that sit on top of the footage (inside the speaker, under captions and graphics). */
+  function lookHTML(key) {
+    var L = lookOf(key), out = "";
+    if (L.tint) out += '<div class="lk-tint" style="background:linear-gradient(180deg,' + L.tint[0] + "," + L.tint[1] + ");mix-blend-mode:" + L.tint[2] + ";opacity:" + L.tint[3] + '"></div>';
+    if (L.vignette) out += '<div class="lk-vig" style="background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 48%,rgba(0,0,0,' + L.vignette + ') 100%)"></div>';
+    if (L.grain) out += '<div class="lk-grain" style="background-image:' + GRAIN + ";opacity:" + L.grain + '"></div>';
+    return out ? '<div id="look-fx" class="emv-layer">' + out + "</div>" : "";
+  }
+
+  /** Static markup. o: { D, video, cutout, cutoutStart?, cutoutDur?, pos, look? } */
   function html(o) {
+    var filter = lookOf(o.look).filter;
     var vid = function (id, src, track, start, dur) {
       return '<video id="' + id + '" class="clip" src="' + src + '" data-start="' + (start || 0) + '" data-duration="' + (dur || o.D) +
-        '" data-track-index="' + track + '" muted playsinline style="object-position:' + (o.pos || "50% 50%") + '"></video>';
+        '" data-track-index="' + track + '" muted playsinline style="object-position:' + (o.pos || "50% 50%") + (filter ? ";filter:" + filter : "") + '"></video>';
     };
     return '<div id="gfx-back" class="emv-layer"></div>' +
       '<div id="speaker-frame"><div id="speaker-push"><div id="speaker">' +
       vid("a-roll", o.video, 0) +
       '<div id="behind" class="emv-layer"></div>' +
       (o.cutout ? vid("cutout", o.cutout, 1, o.cutoutStart, o.cutoutDur) : "") +
+      lookHTML(o.look) +
       "</div></div></div>" +
       '<div id="gfx-front" class="emv-layer"></div>' +
       '<div id="cap-top" class="emv-layer"></div>';
@@ -37,6 +68,8 @@
       "#speaker-frame{overflow:hidden;background:#000}",
       "#speaker{overflow:hidden}",
       "#speaker video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}",
+      ".lk-tint,.lk-vig{position:absolute;inset:0;pointer-events:none}",
+      ".lk-grain{position:absolute;inset:-12%;pointer-events:none;background-size:220px 220px;mix-blend-mode:overlay}",
     ].join("\n");
   }
 
@@ -65,6 +98,12 @@
   function build(o) {
     var D = o.data;
     var q = function (id) { return o.root.querySelector("#" + id); };
+    // Film grain: the noise jumps to a new spot 12 times a second (a pure function of time, so preview and render match).
+    var grainEl = o.root.querySelector(".lk-grain");
+    if (grainEl && lookOf(D.look).grain) {
+      var seed = 7, rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+      for (var gt = 0; gt < D.duration; gt += 1 / 12) o.tl.set(grainEl, { x: Math.round((rnd() - 0.5) * 120), y: Math.round((rnd() - 0.5) * 120) }, gt);
+    }
     var spec = global.EMVCaptions.STYLES[D.style];
     var capLayer = spec && spec.behind ? q("behind") : q("cap-top");
     var layout = createLayout();
@@ -84,7 +123,7 @@
       global.EMVReel.build({
         gsap: o.gsap, tl: o.tl, W: D.W, H: D.H, duration: D.duration, words: D.words, joins: D.joins,
         moments: D.moments, punch: D.punch, hasCutout: Boolean(D.hasCutout), headTop: D.headTop, pushSpans: pushSpans,
-        iconBase: D.iconBase, photoBase: D.photoBase, clipJoins: D.clipJoins, ramps: D.ramps, track: D.track, layout: layout,
+        iconBase: D.iconBase, photoBase: D.photoBase, transition: D.transition, clipJoins: D.clipJoins, ramps: D.ramps, track: D.track, layout: layout,
         els: { frame: q("speaker-frame"), push: q("speaker-push"), speaker: q("speaker"), behind: q("behind"), front: q("gfx-front"), back: q("gfx-back"), caps: [capLayer] },
       });
     }
@@ -126,5 +165,15 @@
     }
   }
 
-  global.EMVScene = { html: html, css: css, build: build };
+  /** Switch the look on an already-built stage (the page's live preview). Call build() again afterwards for the grain. */
+  function applyLook(root, key) {
+    var filter = lookOf(key).filter || "";
+    Array.prototype.forEach.call(root.querySelectorAll("#speaker video"), function (v) { v.style.filter = filter; });
+    var old = root.querySelector("#look-fx");
+    if (old) old.parentNode.removeChild(old);
+    var html = lookHTML(key);
+    if (html) root.querySelector("#speaker").insertAdjacentHTML("beforeend", html);
+  }
+
+  global.EMVScene = { html: html, css: css, build: build, LOOKS: LOOKS, lookOf: lookOf, applyLook: applyLook };
 })(typeof window !== "undefined" ? window : globalThis);

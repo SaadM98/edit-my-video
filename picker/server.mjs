@@ -9,6 +9,19 @@ import os from "node:os";
 import { TOOL_DIR, findSfxDir, project, readJSON, sceneSetup, writeJSON } from "../scripts/lib.mjs";
 
 const P = project(process.argv[2]);
+const feelShim = {};
+new Function("window", "globalThis", fs.readFileSync(path.join(TOOL_DIR, "engine", "feel.js"), "utf8"))(feelShim, feelShim);
+const { EMVFeel } = feelShim;
+
+/** A Style adds its own graphics from the spoken words. Only moments marked auto are replaced; the person's and agent's are kept. */
+function applyStyleGraphics(presetId) {
+  const cut = readJSON(P.f("words-cut.json"), null);
+  if (!cut) return;
+  const file = readJSON(P.f("moments.json"), { moments: [] });
+  const mine = file.moments.filter((m) => !m.auto);
+  file.moments = mine.concat(presetId ? EMVFeel.recipe(presetId, cut.words, mine, (readJSON(P.f("project.json"), {}).photos || []).map((x) => x.src)) : []);
+  writeJSON(P.f("moments.json"), file);
+}
 const PORT = Number(process.argv[3] || process.env.EMV_PORT || 4777);
 const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
@@ -98,6 +111,7 @@ function state() {
     photos: meta.photos || [],
     post: fs.existsSync(P.f("post.txt")) ? fs.readFileSync(P.f("post.txt"), "utf8") : "",
     delivered: readJSON(P.f("delivered.json"), null),
+    qa: readJSON(P.f("qa.json"), null),
     folders: ["Downloads", "Desktop", "Movies", "Documents"].map((n) => ({ label: n, path: path.join(os.homedir(), n) })).filter((f) => fs.existsSync(f.path)),
     sfx: Object.fromEntries(Object.entries(manifest).map(([k, v]) => [k, v.file])),
     files: {
@@ -132,15 +146,44 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
       if (p === "/api/picks") {
-        const allowed = ["style", "accent", "punch", "canvas", "theme", "gfxAccent", "sfx", "momentsOff", "features", "fixes", "format"];
+        const allowed = ["style", "accent", "punch", "canvas", "theme", "gfxAccent", "sfx", "momentsOff", "features", "fixes", "format", "look", "preset", "transition"];
         const next = { ...readJSON(P.f("picks.json"), {}) };
+        const before = next.preset;
         for (const k of allowed) if (k in body) next[k] = body[k];
         writeJSON(P.f("picks.json"), next);
+        if ("preset" in body && body.preset !== before) applyStyleGraphics(body.preset);
         return send(res, 200, next);
+      }
+      if (p === "/api/music") {
+        // Optional background music: the person picks a song from their own computer; it is copied into the project
+        // and ducked under the voice at export. {} = choose a file, {volume} = level, {clear:true} = remove.
+        const next = { ...readJSON(P.f("picks.json"), {}) };
+        if (body.clear) {
+          if (next.music && next.music.file) fs.rmSync(P.f(next.music.file), { force: true });
+          delete next.music;
+        } else if (body.volume != null && next.music) {
+          next.music = { ...next.music, volume: Math.max(0.03, Math.min(1, Number(body.volume) || 0.3)) };
+        } else {
+          const chosen = await new Promise((resolve) => {
+            const ch = spawn("osascript", ["-e", 'POSIX path of (choose file with prompt "Pick a song for your video" of type {"public.audio"})']);
+            let o = "";
+            ch.stdout.on("data", (d) => { o += d; });
+            ch.on("error", () => resolve(""));
+            ch.on("close", () => resolve(o.trim()));
+          });
+          if (!chosen || !fs.existsSync(chosen)) return send(res, 200, { cancelled: true });
+          const ext = (path.extname(chosen) || ".mp3").toLowerCase().replace(/[^.a-z0-9]/g, "");
+          if (next.music && next.music.file) fs.rmSync(P.f(next.music.file), { force: true });
+          const file = `music${ext}`;
+          fs.copyFileSync(chosen, P.f(file));
+          next.music = { file, name: path.basename(chosen), volume: (next.music && next.music.volume) || 0.3 };
+        }
+        writeJSON(P.f("picks.json"), next);
+        return send(res, 200, { music: next.music || null });
       }
       if (p === "/api/moments") {
         // Edit the words inside graphics: [{ id, field, value }]
-        const FIELDS = ["text", "title", "label", "place", "sub", "value", "tag", "address"];
+        const FIELDS = ["text", "title", "label", "place", "sub", "value", "tag", "address", "labelA", "valueA", "labelB", "valueB", "change"];
         const LAYOUTS = ["float", "orbit", "backdrop", "full", "cards"];
         const file = readJSON(P.f("moments.json"), { moments: [] });
         for (const e of Array.isArray(body.edits) ? body.edits : []) {

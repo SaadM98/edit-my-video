@@ -45,7 +45,8 @@
   var MOMENT_NAMES = { hook: "Opening title", lower: "Name tag", callout: "Info card", stat: "Big number", listing: "Listing card",
     location: "Location pin", push: "Push-in zoom", list: "Full-screen list", big: "Full-screen statement", cta: "End card",
     burst: "Big phrase", strike: "Strike-through", xmark: "Red X", circle: "Circled words", stamp: "Stamp", icon: "3D icon",
-    photo: "Your photos", blackout: "Black screen text", mono: "Black & white", shake: "Impact shake" };
+    photo: "Your photos", blackout: "Black screen text", mono: "Black & white", shake: "Impact shake",
+    compare: "Before / now numbers", roomtag: "Room label", banner: "Status banner", checklist: "Checklist" };
   var local = {};
   var clock = null;
   var poller = null;
@@ -188,12 +189,12 @@
     stage.className = "stage";
     stage.style.width = W + "px";
     stage.style.height = H + "px";
-    stage.innerHTML = EMVScene.html({ D: S.cut.duration, video: src("cut.mp4", "cut"), cutout: cutoutOn ? src("subject.webm", "subject") : null, pos: Sc.pos });
+    stage.innerHTML = EMVScene.html({ D: S.cut.duration, video: src("cut.mp4", "cut"), cutout: cutoutOn ? src("subject.webm", "subject") : null, pos: Sc.pos, look: pick("look") });
     frame.appendChild(stage);
     var videos = all("video", stage);
     videos.forEach(function (v) { v.muted = true; v.playsInline = true; v.preload = "auto"; });
 
-    var s = { frame: frame, stage: stage, base: videos[0], videos: videos, tl: null, opts: opts };
+    var s = { frame: frame, stage: stage, base: videos[0], videos: videos, tl: null, opts: opts, look: pick("look"), transition: pick("transition") };
     s.fit = function () {
       var avail = frame.parentNode.clientWidth;
       var w = Math.min(avail, opts.maxH ? (opts.maxH * W) / H : avail);
@@ -209,7 +210,7 @@
       var tl = gsap.timeline({ paused: true });
       EMVScene.build({
         gsap: gsap, tl: tl, root: stage, data: {
-          W: W, H: H, duration: S.cut.duration, style: opts.style, accent: opts.accent, theme: opts.theme || "editorial",
+          W: W, H: H, duration: S.cut.duration, look: s.look, transition: s.transition, style: opts.style, accent: opts.accent, theme: opts.theme || "editorial",
           gfxAccent: opts.gfxAccent || Sc.brand.accent || null, brand: Sc.brand, moments: opts.moments || [], words: S.cut.words,
           joins: S.cut.joins, punch: Boolean(opts.punch), fixes: S.picks.fixes, replace: S.picks.replace, hasCutout: cutoutOn,
           headTop: Sc.framing.headTop, iconBase: "/assets/icons/", photoBase: "/p/", track: Sc.framing.track || null, clipJoins: S.cut.clipJoins || [], ramps: S.cut.ramps || [],
@@ -225,7 +226,7 @@
           Math.max.apply(null, hooks.map(function (h) { return h.t1; })) + 0.3] : [-1, -1];
       }
       s.cues = opts.sfx ? EMVGraphics.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration })
-        .concat(EMVReel.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration, joins: S.cut.joins, clipJoins: S.cut.clipJoins || [], ramps: S.cut.ramps || [], punch: Boolean(opts.punch) })) : [];
+        .concat(EMVReel.cues({ moments: opts.moments || [], words: S.cut.words, duration: S.cut.duration, joins: S.cut.joins, clipJoins: S.cut.clipJoins || [], ramps: S.cut.ramps || [], punch: Boolean(opts.punch), transition: s.transition })) : [];
       if (clock) tl.seek(clock.time());
     };
     s.fit();
@@ -241,6 +242,17 @@
     stages.forEach(function (s) { vids = vids.concat(s.videos); });
     var raf = 0, alive = true, lastT = 0;
     master.muted = false;
+    // Background music (if the person added a song): loops under the video. The preview just lowers it; the export ducks it under the voice.
+    var mus = null, musFile = null;
+    function syncMusic(playing, t) {
+      var m = S.picks.music;
+      if (!m || !m.file) { if (mus) { mus.pause(); mus = null; musFile = null; } return; }
+      if (musFile !== m.file) { if (mus) mus.pause(); mus = new Audio("/p/" + m.file + "?v=" + Date.now()); mus.loop = true; musFile = m.file; }
+      mus.volume = Math.min(1, (m.volume || 0.3) * 0.5);
+      if (playing) {
+        if (mus.paused) { try { mus.currentTime = mus.duration ? t % mus.duration : 0; } catch (e) { /* not loaded yet */ } mus.play().catch(function () {}); }
+      } else if (!mus.paused) mus.pause();
+    }
     function tick() {
       if (!alive) return;
       var t = master.currentTime;
@@ -268,6 +280,7 @@
           if (c.t > lastT && c.t <= t && S.sfx[c.name]) { var a = new Audio("/sfx/" + S.sfx[c.name]); a.volume = c.vol; a.play().catch(function () {}); }
         });
       }
+      syncMusic(!master.paused && !master.muted, t);
       lastT = t;
       if (ui) ui(t, !master.paused);
       raf = requestAnimationFrame(tick);
@@ -282,6 +295,7 @@
       sound: function (on) { master.muted = !on; },
       destroy: function () {
         alive = false; cancelAnimationFrame(raf); window.removeEventListener("resize", onResize);
+        if (mus) mus.pause();
         vids.forEach(function (v) { v.pause(); v.removeAttribute("src"); v.load(); });
       },
     };
@@ -337,6 +351,34 @@
     if (id === "mixed") inner = '<g transform="translate(-20 0) scale(.8)">' + man + '</g><g transform="translate(40 40) scale(.62)">' + house + '</g><g transform="translate(10 0)">' + speed + '</g><rect x="26" y="176" width="68" height="10" rx="5" fill="#fff" fill-opacity=".9"/>';
     return '<svg viewBox="0 0 120 210" width="84" height="147">' + body + inner + "</svg>";
   }
+  /** One-click real-estate styles: captions + graphic theme + accent + colour look + zoom, bundled. The person still fine-tunes every part. */
+  var PRESETS = [
+    { id: "simple", name: "Simple & clean", desc: "Just your words on screen. Nothing flashy: updates, testimonials, meet-the-agent.", style: "clean", theme: "editorial", accent: "#FFFFFF", look: "natural", punch: false, transition: "cut", sample: "Update" },
+    { id: "bold", name: "Bold & loud", desc: "Big words, impact shakes, full-screen moments and stamps. Sold, price drops, just listed, renovations.", style: "duo", theme: "bold", accent: "#FFD60A", look: "punchy", punch: true, transition: "flash", sample: "SOLD!" },
+    { id: "numbers", name: "Numbers & market", desc: "Figures count up on screen, full-screen takeaways. Market updates, investor numbers, tips.", style: "stack", theme: "editorial", accent: "#22D3EE", look: "cool", punch: true, transition: "zoom", sample: "+7%" },
+    { id: "showcase", name: "Listing showcase", desc: "Your photos float in, price and open-house graphics. Listings, open houses, rentals, neighbourhoods.", style: "pop", theme: "editorial", accent: "#FF7A3D", look: "warm", punch: true, transition: "whip", sample: "JUST LISTED" },
+    { id: "luxury", name: "Luxury & cinematic", desc: "Slow, elegant serif, film colours, your photos as a backdrop. High-end homes, condos, pre-construction.", style: "luxury", theme: "luxury", accent: "#D6B46C", look: "cinematic", punch: false, transition: "dip", sample: "Residence" },
+    { id: "tour", name: "Home tour", desc: "Room names in big type, fast whips between clips. Walk-throughs and you-plus-clips.", style: "kinetic", theme: "bold", accent: "#FFD60A", look: "warm", punch: false, transition: "whip", sample: "KITCHEN" },
+  ];
+  // What the finished video contains, per style: g = graphics on key lines, f = full-screen moments, p = your photos / B-roll.
+  var CONTENT = { simple: "", bold: "gf", numbers: "gf", showcase: "gp", luxury: "p", tour: "gp" };
+  var CONTENT_WORDS = { g: "graphics", f: "full-screen moments", p: "photos / B-roll" };
+  function contentOf(id) { var c = CONTENT[id] || ""; return c.split("").filter(Boolean).map(function (k) { return CONTENT_WORDS[k]; }); }
+  function contentLine(id) { var l = contentOf(id); return l.length ? "Captions + " + l.join(" + ") : "Captions only"; }
+  var TRANSITIONS = [["zoom", "Zoom whip", "Zoom-blur on some changes (default)"], ["cut", "Hard cut", "No effects, just cuts"], ["whip", "Whip pan", "Sideways whip on every change"],
+    ["flash", "Flash", "White flash on joins"], ["glitch", "Glitch", "Colour-split jolt"], ["dip", "Dip to black", "Fade through black between clips"]];
+  /** One line saying exactly what a Style sets, so a click is never silent. */
+  function presetNote(x) {
+    if (!x) return "Pick a style. It decides what your finished video contains (captions only, graphics, full-screen moments, photos / B-roll) and its look. You can still change the captions and extras next.";
+    return "<b style=\"color:var(--text)\">" + x.name + "</b>: " + contentLine(x.id).toLowerCase() + ", " + (EMVScene.LOOKS[x.look] ? EMVScene.LOOKS[x.look].label.toLowerCase() : x.look) + " look. " + (EMVFeel.describe(x.id)).replace(/^adds /, "Adds ") + ".";
+  }
+  function presetTile(x, on) {
+    var L = EMVScene.LOOKS[x.look] || {};
+    var bg = x.look === "mono" ? "#222" : "linear-gradient(160deg," + (L.tint ? L.tint[0] : "#2b3a4a") + "," + (L.tint ? L.tint[1] : "#14181d") + ")";
+    return '<button class="fmt' + (on ? " on" : "") + '" data-preset="' + x.id + '" style="min-height:0"><div class="art" style="width:84px;height:84px;border-radius:12px;background:#15151a;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative">' +
+      '<div style="position:absolute;inset:0;opacity:.55;background:' + bg + '"></div><span style="position:relative;font-family:Anton,Impact,sans-serif;font-size:19px;letter-spacing:.02em;color:' + x.accent + ';text-shadow:0 2px 8px rgba(0,0,0,.5);text-align:center;line-height:1.05;padding:4px">' + esc(x.sample) + "</span></div>" +
+      '<div class="fmt-t"><b>' + x.name + "</b><small>" + x.desc + '</small><small style="color:#ff7a3d;margin-top:3px">' + contentLine(x.id) + "</small></div></button>";
+  }
   function suggestedFormat() {
     var f = S.format, photos = (S.photos || []).length > 0;
     return f === "tour" ? "tour" : f === "mixed" ? "mixed" : photos ? "photos" : "talking";
@@ -355,6 +397,9 @@
       }).join("") + "</div>" +
       '<div class="card cam"><div><b>Camera</b><small>Original framing keeps your shot exactly as you filmed it. Follow &amp; zoom moves in on the speaker and keeps them centred.</small></div>' +
       '<div class="seg" id="cam"><button data-cam="off" class="' + (camNow === "off" ? "on" : "") + '">Original framing</button><button data-cam="follow" class="' + (camNow === "follow" ? "on" : "") + '">Follow &amp; zoom</button></div></div>' +
+      '<h2 style="margin:22px 0 4px;font-size:17px">Style</h2><p class="sub" style="margin:0 0 8px">One click sets the captions, graphics, colour and zoom. You can change any of them in the next steps.</p>' +
+      '<div class="formats" id="presets">' + PRESETS.map(function (x) { return presetTile(x, x.id === (pick("preset") || "")); }).join("") + "</div>" +
+      '<div class="card" id="presetNote" style="margin-top:10px;font-size:13px;color:var(--muted)">' + presetNote(PRESETS.filter(function (y) { return y.id === pick("preset"); })[0]) + "</div>" +
       '<details class="card tune"><summary><b>Fine-tune</b> <small style="color:var(--muted)">switch any part on or off</small></summary><div style="margin-top:8px">' +
       FEATURES.map(function (x) {
         return '<label class="toggle"><input type="checkbox" data-f="' + x[0] + '"' + (f[x[0]] ? " checked" : "") + '> <span><b>' + x[1] +
@@ -368,6 +413,17 @@
       nav();
     }
     all("[data-fmt]").forEach(function (b) { b.onclick = function () { applyFormat(b.dataset.fmt); }; });
+    all("[data-preset]").forEach(function (b) {
+      b.onclick = function () {
+        var x = PRESETS.filter(function (y) { return y.id === b.dataset.preset; })[0];
+        local.preset = x.id; local.style = x.style; local.theme = x.theme; local.accent = x.accent; local.gfxAccent = x.accent; local.look = x.look; local.punch = x.punch; local.transition = x.transition;
+        var c = CONTENT[x.id] || "";
+        local.features = Object.assign({}, feat(), { graphics: c.indexOf("g") >= 0, fullscreen: c.indexOf("f") >= 0, photos: c.indexOf("p") >= 0 });
+        all("[data-preset]").forEach(function (t) { t.classList.toggle("on", t === b); });
+        var note = document.getElementById("presetNote");
+        if (note) note.innerHTML = presetNote(x);
+      };
+    });
     all("[data-f]").forEach(function (cb) {
       cb.onchange = function () { local.features = Object.assign({}, feat()); local.features[cb.dataset.f] = cb.checked; nav(); };
     });
@@ -385,7 +441,7 @@
       var rampsChanged = (prev.ramps !== false) !== (f2.ramps !== false);
       if (!local.format) local.format = cur;
       var cameraChanged = (local.camera || camNow) !== ((S.meta && S.meta.camera) || "off");
-      var keys = ["features", "format"].concat(local.style !== undefined ? ["style"] : []);
+      var keys = ["features", "format", "preset", "theme", "accent", "gfxAccent", "look", "punch", "transition"].concat(local.style !== undefined ? ["style"] : []);
       savePicks(keys).then(function () {
         if (cameraChanged) {
           // New framing: redo it from the original clips (the words, cuts and photos stay), then re-cut.
@@ -619,13 +675,18 @@
     $("view").innerHTML =
       '<h1>Graphics</h1><p class="sub">Motion graphics timed to what you say. Turn any of them off.</p>' +
       '<div class="two"><div><div class="center"><div class="frame" id="f-main" style="border-radius:14px"></div></div>' + transportHTML() + "</div>" +
-      '<div class="card"><b>Look</b><div style="margin:8px 0 14px" class="seg" id="themes">' +
+      '<div class="card"><b>Colour look</b> <small style="color:var(--muted)">the grade over your footage</small><div style="margin:8px 0 14px;flex-wrap:wrap" class="seg" id="looks">' +
+      Object.keys(EMVScene.LOOKS).map(function (k) { return '<button data-look="' + k + '" class="' + (k === (pick("look") || "natural") ? "on" : "") + '" title="' + EMVScene.LOOKS[k].note + '">' + EMVScene.LOOKS[k].label + "</button>"; }).join("") +
+      '</div><b>Transitions</b> <small style="color:var(--muted)">between camera changes and clips</small><div style="margin:8px 0 14px;flex-wrap:wrap" class="seg" id="trans">' +
+      TRANSITIONS.map(function (t) { return '<button data-trans="' + t[0] + '" class="' + (t[0] === (pick("transition") || "zoom") ? "on" : "") + '" title="' + t[2] + '">' + t[1] + "</button>"; }).join("") +
+      '</div><b>Graphic style</b><div style="margin:8px 0 14px" class="seg" id="themes">' +
       Object.keys(EMVGraphics.THEMES).map(function (k) { return '<button data-theme="' + k + '" class="' + (k === theme ? "on" : "") + '">' + EMVGraphics.THEMES[k].label + "</button>"; }).join("") +
       '</div><label class="toggle"><input type="checkbox" id="punch"' + (pick("punch") !== false ? " checked" : "") + '> <span><b>Zoom in at cuts</b></span></label>' +
       '<label class="toggle"><input type="checkbox" id="sfx"' + (pick("sfx") !== false ? " checked" : "") + '> <span><b>Sound effects</b> <small style="color:var(--muted)">whoosh, pop, click</small></span></label>' +
+      '<div id="musicbox" style="margin:10px 0 14px"></div>' +
       '<ul class="mlist">' + ms.map(function (m) {
         return '<li class="' + (m.off ? "off" : "") + '"><input type="checkbox" data-m="' + m.id + '"' + (m.off ? "" : " checked") + '>' +
-          '<div class="what"><b>' + (MOMENT_NAMES[m.type] || m.type) + "</b> <small style=\"color:var(--muted)\">" + esc(plain(m.text || m.title || m.value || m.place || m.price || m.name || "")) + "</small></div>" +
+          '<div class="what"><b>' + (MOMENT_NAMES[m.type] || m.type) + "</b> <small style=\"color:var(--muted)\">" + esc(plain(m.text || m.title || m.value || m.valueB || m.place || m.price || m.name || "")) + "</small></div>" +
           (timeOf[m.id] != null ? '<div class="row-btns"><button data-jump="' + m.id + '">' + fmt(timeOf[m.id]) + "</button></div>" : "<div></div>") +
           (m.type === "photo" ? layoutTiles(m) : "") + "</li>";
       }).join("") + "</ul></div></div>";
@@ -644,6 +705,42 @@
         local.theme = b.dataset.theme;
         all("[data-theme]").forEach(function (x) { x.classList.toggle("on", x === b); });
         rebuild();
+      };
+    });
+    function renderMusic() {
+      var m = S.picks.music, box = $("musicbox");
+      if (!m) {
+        box.innerHTML = '<button class="ghost" id="mchoose">♪ Add background music…</button> <small style="color:var(--muted)">optional, from your computer</small>';
+        $("mchoose").onclick = function () {
+          this.textContent = "Waiting for the window…";
+          api("/api/music", {}).then(function (r) { if (r.music) S.picks.music = r.music; renderMusic(); });
+        };
+        return;
+      }
+      box.innerHTML = '<b>♪ ' + esc(m.name || "Music") + '</b> <button class="ghost" id="mclear">Remove</button>' +
+        '<label style="display:block;margin-top:6px"><small style="color:var(--muted)">Music level</small> <input type="range" id="mvol" min="5" max="100" value="' + Math.round((m.volume || 0.3) * 100) + '"></label>' +
+        '<small style="color:var(--muted)">The export lowers it under your voice. The preview only approximates that.</small>';
+      $("mclear").onclick = function () { api("/api/music", { clear: true }).then(function () { delete S.picks.music; renderMusic(); }); };
+      $("mvol").onchange = function () {
+        var v = Number(this.value) / 100;
+        api("/api/music", { volume: v }).then(function (r) { if (r.music) S.picks.music = r.music; });
+      };
+      $("mvol").oninput = function () { S.picks.music = Object.assign({}, S.picks.music, { volume: Number(this.value) / 100 }); };
+    }
+    renderMusic();
+    all("[data-look]").forEach(function (b) {
+      b.onclick = function () {
+        local.look = b.dataset.look; s.look = b.dataset.look;
+        all("[data-look]").forEach(function (x) { x.classList.toggle("on", x === b); });
+        EMVScene.applyLook(s.stage, s.look);
+        s.build();
+      };
+    });
+    all("[data-trans]").forEach(function (b) {
+      b.onclick = function () {
+        local.transition = b.dataset.trans; s.transition = b.dataset.trans;
+        all("[data-trans]").forEach(function (x) { x.classList.toggle("on", x === b); });
+        s.build();
       };
     });
     $("punch").onchange = function () { local.punch = this.checked; rebuild(); };
@@ -672,13 +769,23 @@
     });
     setBar("Tell Claude if you want a graphic changed or added.", "Next: export →", function () {
       var edits = Object.keys(local.layouts || {}).map(function (id) { return { id: id, field: "layout", value: local.layouts[id] }; });
-      savePicks(["theme", "punch", "sfx", "momentsOff"]).then(function () { return edits.length ? api("/api/moments", { edits: edits }) : null; })
+      savePicks(["theme", "punch", "sfx", "momentsOff", "look", "transition"]).then(function () { return edits.length ? api("/api/moments", { edits: edits }) : null; })
         .then(load).then(function () { local.layouts = {}; go("export"); });
     });
   }
 
   // ---------- 4 · Export: choose where it goes, then make it. Nothing is exported before this. -------------
   function prettyName() { return String(S.name || "my-video").replace(/[-_]+/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
+  /** The automatic quality check of the export (loudness, pauses, sound-effect levels…), in plain words. */
+  function qaHTML() {
+    var q = S.qa;
+    if (!q) return "";
+    var m = q.metrics || {};
+    var facts = (m.lufs != null ? "Loudness " + m.lufs.toFixed(1) + " LUFS (target −14). " : "") + (m.sfx != null ? m.sfx + " sound effects. " : "");
+    var warns = (q.warnings || []).map(function (w) { return "<li>" + esc(w.text) + "</li>"; }).join("");
+    return '<div class="card" style="margin-top:14px"><b>Quality check</b> <small style="color:var(--muted)">' + (warns ? "worth a look" : "all good") + "</small>" +
+      '<p class="sub" style="margin:6px 0">' + facts + "</p>" + (warns ? '<ul style="margin:6px 0 0 18px;padding:0">' + warns + "</ul>" : "") + "</div>";
+  }
   function viewExport() {
     var k = pick("style") || "pop";
     var job = S.jobs.export;
@@ -693,7 +800,7 @@
     var post = S.post ? '<div class="card" style="margin-top:14px"><b>Post caption</b> <small style="color:var(--muted)">for Instagram / TikTok</small><textarea id="post" rows="7" readonly>' + esc(S.post) + '</textarea><button class="ghost" id="copypost">Copy caption</button></div>' : "";
     if (done) {
       $("view").innerHTML = '<h1>Your video is saved</h1><p class="sub">' + summary + '</p><div class="two"><div class="center"><video class="player" style="max-height:' + (window.innerHeight - 240) + 'px;width:auto;max-width:100%" controls src="' + src("final.mp4", "final") + '"></video></div>' +
-        '<div><div class="card"><div class="big">Done</div><p class="sub">Saved to<br><b style="word-break:break-all">' + esc(S.delivered.path) + '</b></p><button class="ghost" id="reveal">Show in Finder</button></div>' + post + "</div></div>";
+        '<div><div class="card"><div class="big">Done</div><p class="sub">Saved to<br><b style="word-break:break-all">' + esc(S.delivered.path) + '</b></p><button class="ghost" id="reveal">Show in Finder</button></div>' + qaHTML() + post + "</div></div>";
       $("reveal").onclick = function () { api("/api/reveal", {}); };
       if ($("copypost")) $("copypost").onclick = function () { navigator.clipboard.writeText(S.post); this.textContent = "Copied"; };
       setBar("Want changes? Go back to any step.", "Export again", function () { local.again = true; viewExport(); });

@@ -5,6 +5,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { levelCues, voicePeak } from "./audio.mjs";
+import { finish } from "./finish.mjs";
+import { printQA, qa } from "./qa.mjs";
 import { TOOL_DIR, findSfxDir, hyperframesCmd, project, readJSON, run, sceneSetup, writeJSON } from "./lib.mjs";
 
 const P = project(process.argv[2]);
@@ -63,7 +66,7 @@ for (const m of moments.filter((x) => !x.off)) {
   }
 }
 const data = {
-  W, H, duration: D, style: picks.style, accent: picks.accent, theme: picks.theme,
+  W, H, duration: D, look: picks.look, transition: picks.transition, style: picks.style, accent: picks.accent, theme: picks.theme,
   gfxAccent: picks.gfxAccent || brand.accent || null, brand, moments, words: cut.words, joins: cut.joins,
   punch: picks.punch !== false, fixes: picks.fixes, replace: picks.replace, hasCutout: useCutout, headTop: framing.headTop,
   iconBase: "assets/icons/", photoBase: "assets/", track: framing.track || null, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [],
@@ -74,16 +77,22 @@ let sfxTags = "";
 const sfxDir = picks.sfx !== false ? findSfxDir() : null;
 if (sfxDir) {
   const manifest = readJSON(path.join(sfxDir, "manifest.json"), {});
-  EMVGraphics.cues({ moments, words: cut.words, duration: D })
-    .concat(EMVReel.cues({ moments, words: cut.words, duration: D, joins: cut.joins, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [], punch: picks.punch !== false })).forEach((c, i) => {
+  const wanted = EMVGraphics.cues({ moments, words: cut.words, duration: D })
+    .concat(EMVReel.cues({ moments, words: cut.words, duration: D, joins: cut.joins, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [], punch: picks.punch !== false, transition: picks.transition }))
+    .filter((c) => manifest[c.name]);
+  // Levelled against THIS speaker's measured voice (a hit is never louder than the person talking) and thinned when crowded.
+  const voiceDb = voicePeak(P.f("cut.mp4"), cut.words);
+  const cues = levelCues(wanted, (name) => path.join(sfxDir, manifest[name].file), voiceDb, D);
+  writeJSON(P.f("sfx-levels.json"), { voiceDb, wanted: wanted.length, cues });
+  cues.forEach((c, i) => {
     const meta = manifest[c.name];
-    if (!meta) return;
     const dst = path.join(A, "sfx", meta.file);
     if (!fs.existsSync(dst)) fs.copyFileSync(path.join(sfxDir, meta.file), dst);
     const len = Math.min(meta.duration, D - c.t).toFixed(3);
     sfxTags += `\n  <audio id="sfx-${i}" src="assets/sfx/${meta.file}" data-start="${c.t.toFixed(3)}" data-duration="${len}" data-track-index="${20 + i}" data-volume="${c.vol}"></audio>`;
   });
-}
+  console.log(`Sound effects: ${cues.length} (of ${wanted.length} wanted), voice peaks ${voiceDb} dBFS`);
+} else fs.rmSync(P.f("sfx-levels.json"), { force: true });
 
 const css = [EMVCaptions.fontFaceCSS("assets/fonts/"), EMVCaptions.css(), EMVGraphics.css(), EMVReel.css(), EMVScene.css()].join("\n");
 const html = `<!doctype html>
@@ -101,7 +110,7 @@ body { margin: 0; background: #000; }
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-width="${W}" data-height="${H}" data-duration="${D}" data-fps="${cut.fps}">
-  ${EMVScene.html({ D, video: "assets/cut.mp4", cutout: useCutout ? "assets/subject.webm" : null, cutoutStart: cutoutWin?.start, cutoutDur: cutoutWin?.dur, pos })}
+  ${EMVScene.html({ D, video: "assets/cut.mp4", cutout: useCutout ? "assets/subject.webm" : null, cutoutStart: cutoutWin?.start, cutoutDur: cutoutWin?.dur, pos, look: picks.look })}
   <audio id="a-roll-audio" src="assets/cut.mp4" data-start="0" data-duration="${D}" data-track-index="10" data-volume="1"></audio>${sfxTags}
 </div>
 <script>
@@ -156,5 +165,14 @@ try {
   // HyperFrames keeps unpacked frames in a temp cache; on a full disk that matters, so clear it.
   for (const d of fs.readdirSync(os.tmpdir())) if (/^hyperframes-extract-cache-/.test(d)) fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true });
 }
-fs.renameSync(partial, outFile);
-console.log(`${outFile}  (${((Date.now() - t0) / 1000).toFixed(0)}s to render)`);
+console.log(`rendered in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+if (flag("--end")) {
+  fs.renameSync(partial, outFile); // a quick test clip: no final audio pass
+  console.log(outFile);
+} else {
+  // Music (if chosen) ducked under the voice, then loudness set to -14 LUFS; the picture is copied untouched.
+  const r = finish(P, partial, outFile);
+  fs.rmSync(partial, { force: true });
+  console.log(`${outFile}  (loudness -14 LUFS${r.music ? ", music added" : ""})`);
+  try { printQA(qa(P, outFile)); } catch (e) { console.log(`QA skipped: ${e.message.split("\n")[0]}`); }
+}

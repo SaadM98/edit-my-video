@@ -88,10 +88,36 @@
     return out;
   }
 
+  /**
+   * Which camera changes get a transition, and what kind. mode: zoom (default: a zoom-blur whip on every third change),
+   * cut (hard cuts only), whip (a sideways whip on every change), flash (white flash on clip joins and every fourth change),
+   * glitch (RGB-split jitter on clip joins and every third change), dip (dip to black on clip joins only).
+   * Pure, so the preview, the render and the sound cues agree.
+   */
+  function transitions(fr0, clipJoins, mode) {
+    var out = [];
+    // A join between two clips always gets its transition, even where the camera frames skip it (e.g. it opens a speed ramp).
+    var fr = fr0.concat((clipJoins || []).filter(function (c) { return fr0.indexOf(c) < 0; })).sort(function (a, b) { return a - b; });
+    fr.forEach(function (t, i) {
+      var clip = (clipJoins || []).indexOf(t) >= 0, kind = null;
+      if (!mode || mode === "zoom") { if (i % 3 === 2 || clip) kind = "zoom"; }
+      else if (mode === "whip") kind = "whip";
+      else if (mode === "flash") { if (clip || i % 4 === 3) kind = "flash"; }
+      else if (mode === "glitch") { if (clip || i % 3 === 2) kind = "glitch"; }
+      else if (mode === "dip") { if (clip) kind = "dip"; }
+      if (kind) out.push({ t: t, kind: kind });
+    });
+    return out;
+  }
+  var TR_SOUND = { zoom: ["whoosh-short", 0.28, -0.12], whip: ["whoosh-short", 0.28, -0.12], flash: ["whoosh", 0.3, -0.12], glitch: ["glitch-1", 0.3, 0], dip: ["whoosh-cinematic", 0.3, -0.2] };
+
   /** Sound cues (pure; compose.mjs calls this in Node). */
   function cues(o) {
     var list = [];
-    if (o.punch) frames(o.words, o.duration, o.joins, o.clipJoins, o.ramps).forEach(function (t, i) { if (i % 3 === 2 || (o.clipJoins || []).indexOf(t) >= 0) list.push({ t: t - 0.12, name: "whoosh-short", vol: 0.28 }); });
+    if (o.punch) transitions(frames(o.words, o.duration, o.joins, o.clipJoins, o.ramps), o.clipJoins, o.transition).forEach(function (x) {
+      var s = TR_SOUND[x.kind];
+      list.push({ t: x.t + s[2], name: s[0], vol: s[1] });
+    });
     // Speed ramps: a long whoosh as it takes off, a thump as it lands.
     (o.ramps || []).forEach(function (r) {
       list.push({ t: Math.max(0, r.start - 0.1), name: "whoosh-cinematic", vol: 0.42 });
@@ -137,13 +163,38 @@
     if (o.punch) {
       var FR = [{ s: 1, x: 0 }, { s: 1.16, x: -2.5 }, { s: 1.07, x: 2 }, { s: 1.26, x: 0 }, { s: 1.1, x: -1.5 }];
       E.speaker.style.transformOrigin = "50% " + Math.round(Math.min(45, Math.max(25, (headY / H) * 100 + 8))) + "%";
-      frames(o.words, D, o.joins, o.clipJoins, o.ramps).forEach(function (t, i) {
+      var fr = frames(o.words, D, o.joins, o.clipJoins, o.ramps);
+      var trAt = {};
+      transitions(fr, o.clipJoins, o.transition).forEach(function (x) { trAt[x.t] = x.kind; });
+      // One full-frame layer (on top of everything) for flashes and dips to black.
+      var fx = null;
+      if (Object.keys(trAt).some(function (k) { return trAt[k] === "flash" || trAt[k] === "dip"; })) fx = el("div", "r-fx", E.front.parentNode);
+      var gseed = 11, grnd = function () { gseed = (gseed * 16807) % 2147483647; return gseed / 2147483647 - 0.5; };
+      fr.forEach(function (t, i) {
         var f = FR[(i + 1) % FR.length];
         tl.set(E.speaker, { scale: f.s, xPercent: f.x }, t);
+      });
+      transitions(fr, o.clipJoins, o.transition).forEach(function (x) {
+        var t = x.t, kind = x.kind;
         var inPush = pushes.some(function (p) { return t > p[0] - 0.3 && t < p[1] + 0.3; });
-        if ((i % 3 === 2 || (o.clipJoins || []).indexOf(t) >= 0) && !inPush) {
+        if (inPush) return;
+        if (kind === "zoom") {
           tl.fromTo(E.push, { filter: "blur(0px)", scale: 1 }, { filter: "blur(18px)", scale: 1.07, duration: 0.1, ease: "power2.in" }, t - 0.1);
           tl.to(E.push, { filter: "blur(0px)", scale: 1, duration: 0.16, ease: "power2.out" }, t);
+        } else if (kind === "whip") {
+          tl.fromTo(E.push, { filter: "blur(0px)", x: 0 }, { filter: "blur(26px)", x: -90 * u, duration: 0.11, ease: "power2.in" }, t - 0.11);
+          tl.set(E.push, { x: 90 * u }, t);
+          tl.to(E.push, { filter: "blur(0px)", x: 0, duration: 0.24, ease: "power3.out" }, t);
+        } else if (kind === "flash") {
+          tl.fromTo(fx, { opacity: 0, backgroundColor: "#fff" }, { opacity: 0.9, backgroundColor: "#fff", duration: 0.06, ease: "power1.in" }, t - 0.06);
+          tl.to(fx, { opacity: 0, duration: 0.24, ease: "power2.out" }, t);
+        } else if (kind === "dip") {
+          tl.fromTo(fx, { opacity: 0, backgroundColor: "#000" }, { opacity: 1, backgroundColor: "#000", duration: 0.14, ease: "power2.in" }, t - 0.16);
+          tl.to(fx, { opacity: 0, duration: 0.26, ease: "power2.out" }, t + 0.04);
+        } else if (kind === "glitch") {
+          // Five quick jolts: sideways jumps with a colour shift, then back to normal. Deterministic (seeded), so preview and render match.
+          for (var k = 0; k < 5; k++) tl.set(E.push, { x: Math.round(grnd() * 70 * u), filter: "hue-rotate(" + (k % 2 ? 70 : -70) + "deg) saturate(1.8) contrast(1.25)" }, t - 0.1 + k * 0.045);
+          tl.set(E.push, { x: 0, filter: "blur(0px)" }, t + 0.12);
         }
       });
     }
@@ -531,8 +582,9 @@
       ".r-bd:after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 40%,rgba(0,0,0,.42) 100%)}",
       ".r-bdpic{position:absolute;inset:0;background-size:cover;background-position:center;opacity:0}",
       ".r-photo img{display:block;width:100%;border-radius:10px}",
+      ".r-fx{position:absolute;inset:0;pointer-events:none;opacity:0}",
     ].join("\n");
   }
 
-  global.EMVReel = { needsBehind: needsBehind, photoLayout: photoLayout, TYPES: TYPES, build: build, cues: cues, schedule: schedule, frames: frames, css: css };
+  global.EMVReel = { needsBehind: needsBehind, photoLayout: photoLayout, TYPES: TYPES, build: build, cues: cues, schedule: schedule, frames: frames, transitions: transitions, css: css };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -21,8 +21,8 @@ version each time a video is edited.
 
 Say "edit my video" and give it a clip, several home clips, or a clip plus photos. A page opens:
 
-1. **Style:** pick the kind of video from four pictures (talking head, talking head + photos, home tour, you + home clips).
-2. **Cuts, Text, Captions, Extras:** go through the steps; the preview is exactly what gets rendered.
+1. **Style:** pick the kind of video (talking head, talking head + photos, home tour, you + home clips), then one of six styles that decide how it comes out: Simple & clean (captions only), Bold & loud (big words, shakes, full-screen moments, stamps), Numbers & market (figures count up), Listing showcase (your photos + price graphics), Luxury & cinematic (serif, film colours, photos as a backdrop), Home tour (room names, whips).
+2. **Cuts, Text, Captions, Extras:** go through the steps; the preview is exactly what gets rendered. Extras holds the colour look, transitions, sound effects and optional music.
 3. **Export:** choose a folder, name the file, press Export. Nothing is saved before that.
 
 ## How it works
@@ -35,16 +35,21 @@ Say "edit my video" and give it a clip, several home clips, or a clip plus photo
 | 4 | `scripts/render-cut.mjs` | tightened, colour-graded, loudness-normalised `cut.mp4` (frame-accurate joins, 30 ms fades) |
 | 5 | `scripts/cutout.mjs` | speaker cutout (`subject.webm`) + where the speaker sits (`framing.json`) |
 | 6 | `picker/server.mjs` | the page: format, cuts, caption looks, graphics, photo layouts, export |
-| 7 | `scripts/compose.mjs` + `deliver.mjs` | only when the person presses Export: HyperFrames render → `final.mp4`, copied to the folder they chose |
+| 3b | `scripts/takes.mjs` | groups repeated attempts of the same line and keeps the best (finished, full, no stumbles, later); `--apply` cuts the sure ones |
+| 7 | `scripts/compose.mjs` + `deliver.mjs` | only when the person presses Export: sound effects levelled against the measured voice, HyperFrames render, then `finish.mjs` (optional music that ducks under the voice, loudness −14 LUFS) and `qa.mjs` (quality check shown on the page), copied to the folder they chose |
 
-`engine/captions.js`, `engine/graphics.js` and `engine/scene.js` are shared by the preview page and
-the final render, so what you pick is exactly what renders.
+`engine/captions.js`, `engine/graphics.js`, `engine/reel.js` and `engine/scene.js` are shared by the preview page and
+the final render, so what you pick is exactly what renders. `engine/feel.js` holds the six styles' recipes (what each adds from the spoken words; it only ever replaces graphics it added itself).
 
 ## Licences
 
 Code: MIT. Fonts (Montserrat, Anton, Inter, Playfair Display): SIL OFL 1.1. GSAP: GreenSock
 standard no-charge licence. HyperFrames: Apache-2.0. Sound effects: Pixabay Content Licence
 (not redistributed here; read from the local HyperFrames install).
+
+Ideas credited to [kurbaitaev/ghost-editor](https://github.com/kurbaitaev/ghost-editor) (MIT): scoring the takes of a
+retaken line, levelling sound effects against the speaker's measured voice, ducked music, and a numeric QA check of the
+finished video. The code here is written for this project's own pipeline.
 
 ## For whoever changes this skill
 
