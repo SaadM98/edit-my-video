@@ -33,9 +33,12 @@ export function qa(P, file) {
 
   if (a) {
     const l = loudness(file);
+    if (!Number.isFinite(l.lufs)) warn("The video has no audible sound (fine for a silent walk-through; add music or sound effects if you want some).", "info");
+    else {
     metrics.lufs = l.lufs; metrics.truePeak = l.truePeak;
     if (l.lufs < -15.5 || l.lufs > -12.5) warn(`Loudness is ${l.lufs.toFixed(1)} LUFS (target -14).`);
     if (l.truePeak > -0.9) warn(`Sound peaks at ${l.truePeak.toFixed(1)} dBTP: it may distort on some phones.`);
+    }
   }
 
   // Pauses left inside the speech (a gap between two words that is not a speed ramp).

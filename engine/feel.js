@@ -22,6 +22,22 @@
     tour:     { burst: 1, gap: 4, photos: "backdrop" },
   };
 
+  var SMALLW = /^(at|for|is|of|in|on|to|a|an|it|up|by|and|or|the|was|are|as|its|with|about|over|around|only|now|just|than|from)$/i;
+  var SCALE = { million: "M", thousand: "K", billion: "B", percent: "%", k: "K", m: "M" };
+  /** "1.2" + "million" reads "1.2M"; "7" + "percent" reads "7%". */
+  function statValue(words, i) {
+    var v = clean(words[i].text), nx = words[i + 1] ? clean(words[i + 1].text).toLowerCase() : "";
+    return SCALE[nx] && /\d$/.test(v) ? v + SCALE[nx] : v;
+  }
+  /** The nearest meaningful word before the figure ("listed", "prices"), skipping little words like "at" and "for". */
+  function statLabel(words, i) {
+    for (var k = i - 1; k >= Math.max(0, i - 3); k--) {
+      var w = clean(words[k].text);
+      if (w && !SMALLW.test(w) && !NUMBER.test(w)) return w.toUpperCase();
+    }
+    return "";
+  }
+
   function clean(t) { return String(t || "").replace(/^[^\w$€£]+|[^\w%]+$/g, ""); }
   function pretty(t) { return clean(t).toUpperCase(); }
 
@@ -58,12 +74,30 @@
 
   /** @returns {Array} the auto graphics for this style (replace every moment with auto:true by these) */
   function recipe(presetId, words, existing, photos) {
+    if (!words || !words.length) return []; // silent footage: no spoken words to hang graphics on
     var r = RECIPES[presetId] || {}, out = [], used = [], n = { b: 0, s: 0, k: 0 };
     existing = (existing || []).filter(function (m) { return !m.auto; });
     var free = function (t) { return used.every(function (u) { return Math.abs(u - t) >= (r.gap || 2.6); }) && !busy(existing, t - 0.2, t + 1.8, words); };
     var take = function (t) { used.push(t); };
     var idAt = function (i) { return words[Math.min(words.length - 1, i)].id; };
 
+    var doBig = function () {
+      // full-screen moment: the strongest phrase fills the screen once, in the middle of the video
+      if (r.big && words.length > 8) {
+        var mid = words.length >> 1, best = -1;
+        for (var d = 0; d < words.length && best < 0; d++) {
+          [mid + d, mid - d].some(function (k) {
+            if (k < 2 || k > words.length - 4 || !(NUMBER.test(clean(words[k].text)) || (clean(words[k].text).length >= 5 && !STOP.test(clean(words[k].text))))) return false;
+            if (!free(words[k].start)) return false; best = k; return true;
+          });
+        }
+        if (best >= 0) {
+          take(words[best].start);
+          out.push({ id: "auto-big", type: "big", text: "*" + pretty(words[best].text) + "*", at: words[best].id, until: idAt(best + 3), auto: true });
+        }
+      }
+    };
+    if (!r.stat) doBig(); // figures matter most in the numbers style, so its full-screen moment only takes what is left
     // one stamp or banner, only when the speaker actually says the word (never claim something untrue)
     var hi = -1, special = null;
     (r.stamps || []).concat(r.banner ? [r.banner] : []).forEach(function (sp) {
@@ -75,27 +109,13 @@
       out.push(r.banner && special === r.banner ? { id: "auto-banner", type: "banner", text: special[1], at: words[hi].id, until: idAt(hi + 6), auto: true }
         : { id: "auto-stamp", type: "stamp", text: special[1], at: words[hi].id, auto: true });
     }
-    // full-screen moment: the strongest phrase fills the screen once, in the middle of the video
-    if (r.big && words.length > 8) {
-      var mid = words.length >> 1, best = -1;
-      for (var d = 0; d < words.length && best < 0; d++) {
-        [mid + d, mid - d].some(function (k) {
-          if (k < 2 || k > words.length - 4 || !(NUMBER.test(clean(words[k].text)) || (clean(words[k].text).length >= 5 && !STOP.test(clean(words[k].text))))) return false;
-          if (!free(words[k].start)) return false; best = k; return true;
-        });
-      }
-      if (best >= 0) {
-        take(words[best].start);
-        out.push({ id: "auto-big", type: "big", text: "*" + pretty(words[best].text) + "*", at: words[best].id, until: idAt(best + 3), auto: true });
-      }
-    }
     candidates(words, r).sort(function (a, b) { return b.score - a.score || a.i - b.i; }).forEach(function (c) {
       var t = c.w.start;
       if (!free(t)) return;
       var num = NUMBER.test(clean(c.w.text));
       if (r.stat && num && n.s < r.stat) {
         take(t); n.s++;
-        out.push({ id: "auto-stat" + n.s, type: "stat", value: clean(c.w.text), label: c.i > 0 ? pretty(words[c.i - 1].text) : "", at: c.w.id, until: idAt(c.i + 4), auto: true });
+        out.push({ id: "auto-stat" + n.s, type: "stat", value: statValue(words, c.i), label: statLabel(words, c.i), at: c.w.id, until: idAt(c.i + 4), auto: true });
       } else if (r.burst && n.b < r.burst) {
         take(t); n.b++;
         var prevOk = c.i > 0 && clean(words[c.i - 1].text) && t - words[c.i - 1].start < 1;
@@ -104,6 +124,7 @@
         if (r.shake && n.k < r.shake) { n.k++; out.push({ id: "auto-shake" + n.k, type: "shake", at: c.w.id, auto: true }); }
       }
     });
+    if (r.stat) doBig();
     // your photos / B-roll: only if there are photos and none were placed already
     if (r.photos && photos && photos.length && !existing.some(function (m) { return m.type === "photo"; })) {
       out.push({ id: "auto-photos", type: "photo", layout: r.photos, src: photos.slice(0, 4), at: words[0].id, until: words[words.length - 1].id, auto: true });

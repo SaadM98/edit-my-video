@@ -37,7 +37,8 @@ export function finish(P, input, output) {
     const m = loudness(mix).raw;
     // Gain to exactly -14 LUFS (never more than +6 dB), then a limiter just under the -1.5 dBTP ceiling. loudnorm alone
     // cannot lift a mix whose peaks already touch the ceiling (it stayed at -16 LUFS with music), a limiter can.
-    const gain = Math.max(-12, Math.min(6, -14 - Number(m.input_i)));
+    const measured = Number(m.input_i); // "-inf" when there is no sound at all (silent walk-through, effects off): nothing to level
+    const gain = Number.isFinite(measured) ? Math.max(-12, Math.min(6, -14 - measured)) : 0;
     const af = `volume=${gain.toFixed(2)}dB,alimiter=limit=0.79:attack=5:release=80:level=disabled,aresample=48000`;
     const partial = output.replace(/\.mp4$/, ".finish.tmp.mp4"); // never the same name as the input (compose passes final.partial.mp4)
     run("ffmpeg", ["-v", "error", "-y", "-i", input, "-i", mix, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", af,

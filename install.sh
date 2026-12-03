@@ -51,7 +51,10 @@ ok "Skill linked for Claude Code (~/.claude/skills) and Codex (~/.codex/skills)"
 
 step "6/6 Quick self-test"
 PATH="/opt/homebrew/bin:$PATH" node -e "import('$T/scripts/lib.mjs').then(m=>{m.hyperframesEnv();console.log('  ✓ tool loads, Node 22+ found')})"
-ffmpeg -hide_banner -filters 2>/dev/null | grep -q " afftdn " && ok "ffmpeg audio filters available"
+for f in afftdn loudnorm alimiter sidechaincompress; do
+  ffmpeg -hide_banner -filters 2>/dev/null | grep -q " $f " || { echo "  ! ffmpeg is missing the '$f' audio filter. Run: brew reinstall ffmpeg"; exit 1; }
+done
+ok "ffmpeg audio filters available (voice clean-up, loudness, music ducking)"
 
 printf "\n\033[1mDone.\033[0m Open Claude Code or Codex and say: \"edit my video\" with your clip.\n"
 printf "A page opens: pick the kind of video, go through the steps, choose where to save, press Export.\n"

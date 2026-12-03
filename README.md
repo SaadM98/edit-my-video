@@ -52,6 +52,7 @@ retaken line, levelling sound effects against the speaker's measured voice, duck
 finished video. The code here is written for this project's own pipeline.
 
 ## For whoever changes this skill
+Run `node --test tests/` before committing (style recipes, transitions, take picking).
 
 Everyone's copy updates itself: `SKILL.md` is a tiny stub that runs `git pull` and then reads `GUIDE.md`. So:
 

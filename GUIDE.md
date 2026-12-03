@@ -198,6 +198,12 @@ The page's first step has the video type, then **Style**. Six styles, grouped by
 
 Choosing a style turns the matching switches on or off (graphics / full-screen / photos) and writes its graphics to `moments.json` marked `"auto": true`. Only auto moments are replaced when the style changes; yours are never touched and an auto graphic never lands on top of one of yours. You still draft the real, meaningful graphics in step 5 (names, prices, room labels); the style fills in around them. After the style the person picks the caption look and the extras (colour look, transitions, music).
 
+## 5c. Edge cases that are normal, not errors (tested)
+- **Silent footage** (a walk-through with no narration): `transcribe.mjs` writes an empty transcript and carries on ("0 words"). Use `plan.mjs --pace off`; the clips are speed-ramped automatically, nothing is cut. Styles add no word-based graphics there (there are no words); draft room labels as `burst` moments tied to nothing spoken only if the guide's tour recipe says so. The final audio pass copes with no sound; sound effects are levelled against a typical voice level.
+- **Phone footage**: landscape, rotated portrait (iPhone .mov) and HEVC all work; each clip is framed to 1080x1920 at 30 fps.
+- **Very short clips** (a couple of seconds) work. **Over 2:00** cannot export: `plan.mjs` prints a WARNING when the edit would pass 2:00. Tell the person right then (tighter pace, `--cut` a section, or two videos) instead of letting them find out at Export.
+- Run `node --test tests/` after changing anything in `engine/feel.js`, `engine/reel.js` or `scripts/takes.mjs`.
+
 ## 6. Open the page, then stop
 
 ```bash

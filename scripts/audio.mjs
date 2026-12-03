@@ -35,8 +35,10 @@ export function voicePeak(file, words) {
     const a = Math.max(0, Math.floor(w.start * SR)), b = Math.min(s.length, Math.floor(w.end * SR));
     for (let i = a; i + win <= b; i += win) peaks.push(peakDb(s.subarray(i, i + win)));
   }
-  if (peaks.length < 10) return +(peakDb(s) - 3).toFixed(1);
-  return +percentile(peaks, 95).toFixed(1);
+  // No voice to measure (a silent walk-through): level effects against a typical voice peak, not against silence.
+  const NO_VOICE = -45, TYPICAL_VOICE = -6;
+  const v = peaks.length < 10 ? peakDb(s) - 3 : percentile(peaks, 95);
+  return v < NO_VOICE ? TYPICAL_VOICE : +v.toFixed(1);
 }
 
 /** Integrated loudness (LUFS) and true peak (dBTP) of a file's audio (first pass of loudnorm, nothing written). */

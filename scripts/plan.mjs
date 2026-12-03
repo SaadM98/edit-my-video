@@ -136,9 +136,12 @@ for (const r of edit.remove) {
 // (voice with no word) are never tokens on Relaxed — their audio just stays.
 const isCut = (i) => removedBy.has(i) || (pace.fillers && all[i].filler);
 const keptIdx = all.map((w, i) => i).filter((i) => !isCut(i) && !all[i].guess);
-if (keptIdx.length === 0) throw new Error("Every word would be cut.");
+// Silent footage (no words at all) has nothing to trim: keep it whole, let the speed ramps handle it.
+const noSpeech = all.every((w) => w.guess);
+if (keptIdx.length === 0 && !noSpeech) throw new Error("Every word would be cut.");
 
 const cuts = [];
+if (!noSpeech) {
 const firstW = all[keptIdx[0]];
 const headEnd = headEdge(firstW.start) - 0.08;
 if (!pace.noTrim && headEnd > 0.1) cuts.push({ id: "c-head", start: 0, end: +headEnd.toFixed(3), reason: "start", text: "" });
@@ -184,6 +187,7 @@ for (let n = 0; n + 1 < keptIdx.length; n++) {
 const lastW = all[keptIdx[keptIdx.length - 1]];
 const tailStart = tailEdge(lastW.end) + 0.3;
 if (!pace.noTrim && T.duration - tailStart > 0.1) cuts.push({ id: "c-tail", start: +tailStart.toFixed(3), end: T.duration, reason: "end", text: "" });
+}
 
 for (const c of cuts) c.on = !edit.off.includes(c.id);
 edit.ramps = planRamps();
@@ -209,6 +213,11 @@ for (const c of on) by[c.reason] = (by[c.reason] || 0) + 1;
 console.log(`${on.length} cuts, ${removed.toFixed(1)}s removed → ${(T.duration - removed).toFixed(1)}s  ` +
   Object.entries(by).map(([k, v]) => `${k}: ${v}`).join(", "));
 for (const h of hints) console.log("HINT " + h);
+{
+  const rampSaved = edit.ramps.filter((r) => r.on).reduce((n, r) => n + (r.end - r.start - r.outLen), 0);
+  const finalLen = T.duration - removed - rampSaved;
+  if (finalLen > 120) console.log(`WARNING: this edit is about ${Math.round(finalLen)}s and the maximum is 2:00 (Reels and Shorts limits). Tell the person now: use a tighter pace, cut a section with --cut, or split it into two videos. It will not export as is.`);
+}
 
 /**
  * Speed ramps (the fast-forward-and-ease look pros use on walk-throughs): footage where nobody speaks.

@@ -710,7 +710,7 @@
     function renderMusic() {
       var m = S.picks.music, box = $("musicbox");
       if (!m) {
-        box.innerHTML = '<button class="ghost" id="mchoose">♪ Add background music…</button> <small style="color:var(--muted)">optional, from your computer</small>';
+        box.innerHTML = '<button class="ghost" id="mchoose">♪ Add background music…</button> <small style="color:var(--muted)">optional, from your computer. Only use music you have the right to post; the app libraries of Instagram and TikTok are the safest choice.</small>';
         $("mchoose").onclick = function () {
           this.textContent = "Waiting for the window…";
           api("/api/music", {}).then(function (r) { if (r.music) S.picks.music = r.music; renderMusic(); });

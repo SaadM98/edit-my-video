@@ -21,7 +21,16 @@ if (!fs.existsSync(wav) || fs.statSync(wav).mtimeMs < fs.statSync(P.meta.source)
 }
 
 const words = transcribeWords(wav).map((w, i) => ({ id: `w${i}`, ...w, filler: isFiller(w.text) }));
-if (words.length === 0) throw new Error("No speech found in this clip.");
+if (words.length === 0) {
+  // Silent footage (a home walk-through with no narration) is normal, not an error: carry on with an empty transcript.
+  const { db } = envelope(wav);
+  const floorDb = +percentile(db, 8).toFixed(1);
+  writeJSON(P.f("words.json"), { duration: P.meta.duration, speechDb: floorDb, floorDb, voiceDb: floorDb, words: [] });
+  fs.writeFileSync(P.f("transcript.md"), `# Transcript: no speech found, ${P.meta.duration.toFixed(1)}s (silent footage)\n`);
+  console.log("0 words: no speech found, treating this as silent footage (a home tour). Use --pace off in plan.mjs.");
+  console.log(P.f("transcript.md"));
+  process.exit(0);
+}
 
 // --- loudness levels: speech vs room noise -------------------------------
 const { db, hop } = envelope(wav);
