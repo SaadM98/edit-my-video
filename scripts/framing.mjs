@@ -1,0 +1,73 @@
+// Where the speaker is, 8 times a second, from the cut-out mask (subject.webm).
+// Used by cutout.mjs after a cutout, and by anything that finds an older framing.json without a head box.
+//   track = [{ t, cx, top, left, right, bottom, hl, hr, hb }] as fractions of the frame:
+//   the whole person (top/left/right/bottom) and the HEAD (hl..hr from top to hb), which is what captions
+//   must never cover. null cx = nobody there (a speed-ramped walk-around). Smoothed so things glide.
+import { spawnSync } from "node:child_process";
+
+const FPS = 8, W = 108, H = 192, MIN_HEAD = 0.025;
+const KEYS = ["cx", "top", "left", "right", "bottom", "hl", "hr", "hb"];
+
+/** The head inside one frame's mask: from the top row down to where the shoulders start. */
+export function headOf(rowMin, rowMax, rowCnt, y0, y1) {
+  const bodyH = y1 - y0 + 1;
+  const minH = Math.max(4, Math.round(H * 0.035)), maxH = Math.max(minH, Math.round(bodyH * 0.34));
+  let widest = 0, yb = -1;
+  for (let y = y0; y <= Math.min(y1, y0 + maxH); y++) {
+    if (y - y0 >= minH && widest > 0 && rowCnt[y] > widest * 1.55) { yb = y; break; } // shoulders: the row jumps wider than the head
+    widest = Math.max(widest, rowCnt[y]);
+  }
+  if (yb < 0) yb = Math.min(y1, y0 + Math.max(minH, Math.round(bodyH * 0.26))); // no clear neck: a typical head share
+  let l = W, r = -1;
+  for (let y = y0; y < yb; y++) if (rowCnt[y] >= 1) { l = Math.min(l, rowMin[y]); r = Math.max(r, rowMax[y]); }
+  return r < 0 ? null : { hl: l / W, hr: (r + 1) / W, hb: yb / H };
+}
+
+/** @param file the cut-out video (alpha) @param ramps [{start,end}] spans where nobody is tracked */
+export function computeFraming(file, ramps = []) {
+  const r = spawnSync("ffmpeg", ["-v", "error", "-c:v", "libvpx-vp9", "-i", file, "-vf", `fps=${FPS},alphaextract,scale=${W}:${H}`,
+    "-f", "rawvideo", "-pix_fmt", "gray", "-"], { maxBuffer: 1 << 28 });
+  const buf = r.stdout || Buffer.alloc(0);
+  const n = Math.floor(buf.length / (W * H));
+  const raw = [];
+  for (let f = 0; f < n; f++) {
+    const t = f / FPS, off = f * W * H;
+    const rowCnt = new Uint16Array(H), colCnt = new Uint16Array(W), rowMin = new Int16Array(H).fill(W), rowMax = new Int16Array(H).fill(-1);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (buf[off + y * W + x] > 128) { rowCnt[y]++; colCnt[x]++; if (x < rowMin[y]) rowMin[y] = x; if (x > rowMax[y]) rowMax[y] = x; }
+    }
+    const first = (a, k) => a.findIndex((v) => v >= k);
+    const last = (a, k) => { for (let i = a.length - 1; i >= 0; i--) if (a[i] >= k) return i; return -1; };
+    const y0 = first(rowCnt, 2), y1 = last(rowCnt, 2), x0 = first(colCnt, 2), x1 = last(colCnt, 2);
+    // No person in a sped-up walk-around, and a "person" as wide as the frame is the scenery, not them.
+    const inRamp = ramps.some((q) => t >= q.start - 0.1 && t <= q.end + 0.1);
+    const ok = !inRamp && y0 >= 0 && x0 >= 0 && y1 - y0 >= 3 && (x1 - x0 + 1) / W < 0.92;
+    if (!ok) { raw.push({ t, cx: null }); continue; }
+    const head = headOf(rowMin, rowMax, rowCnt, y0, y1) || { hl: x0 / W, hr: (x1 + 1) / W, hb: Math.min((y1 + 1) / H, (y0 + 0.26 * (y1 - y0)) / H) };
+    // A "head" under 2.5% of the frame height is a tree or a corner of the house the cut-out picked up, not a person.
+    if (head.hb - y0 / H < MIN_HEAD) { raw.push({ t, cx: null }); continue; }
+    raw.push({ t, cx: (x0 + x1 + 1) / 2 / W, top: y0 / H, left: x0 / W, right: (x1 + 1) / W, bottom: (y1 + 1) / H, ...head });
+  }
+  // A person does not appear for a single frame: a run of fewer than 3 detections is the cut-out picking up scenery.
+  for (let i = 0; i < raw.length; ) {
+    if (raw[i].cx == null) { i++; continue; }
+    let j = i; while (j < raw.length && raw[j].cx != null) j++;
+    if (j - i < 3) for (let k = i; k < j; k++) raw[k] = { t: raw[k].t, cx: null };
+    i = j;
+  }
+  // Light smoothing within each run of detections (about a quarter second).
+  const track = raw.map((p) => ({ ...p }));
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i].cx == null) continue;
+    for (const k of KEYS) {
+      let sum = 0, wt = 0;
+      for (let j = -2; j <= 2; j++) { const q = raw[i + j]; if (!q || q.cx == null) continue; const w = Math.exp(-(j * j) / 2); sum += q[k] * w; wt += w; }
+      track[i][k] = sum / wt;
+    }
+  }
+  const out = track.map((p) => (p.cx == null ? { t: +p.t.toFixed(3), cx: null }
+    : Object.fromEntries([["t", +p.t.toFixed(3)], ...KEYS.map((k) => [k, +p[k].toFixed(3)])])));
+  const med = (a, d) => (a.length ? a.slice().sort((p, q) => p - q)[Math.floor(a.length / 2)] : d);
+  const seen = out.filter((p) => p.cx != null);
+  return { cx: +med(seen.map((p) => p.cx), 0.5).toFixed(3), headTop: +med(seen.map((p) => p.top), 0.15).toFixed(3), samples: n, fps: FPS, track: out };
+}

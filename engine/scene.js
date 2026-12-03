@@ -140,19 +140,35 @@
     });
     var capWords = D.words.filter(function (w) { return !covered[w.id]; });
     // Captions follow the speaker around the frame.
+    var capShift = null;
     if (spec && !spec.behind && D.track && D.track.length > 1) {
       // (older 1-per-second tracks tween over a second; the 8-per-second ones over their own step)
       var stepT = Math.max(0.1, Math.min(1, D.track[1].t - D.track[0].t));
       var mcx = D.track.map(function (p) { return p.cx; }).filter(function (v) { return v != null; }).sort()[Math.floor(D.track.length / 2)] || 0.5;
       var mtop = D.headTop || 0.25, maxX = 0.16 * D.W, maxY = 0.08 * D.H;
+      var shifts = [];
       D.track.forEach(function (p, i) {
         if (p.cx == null) return;
         var dx = Math.max(-maxX, Math.min(maxX, (p.cx - mcx) * D.W * 0.85));
         var dy = Math.max(-maxY, Math.min(maxY, ((p.top == null ? mtop : p.top) - mtop) * D.H * 0.6));
+        shifts.push({ t: p.t, dx: dx, dy: dy });
         var tt = Math.max(0, p.t - stepT / 2);
         if (i === 0) o.tl.set(capLayer, { left: dx, right: -dx, top: dy, bottom: -dy }, 0);
         else o.tl.to(capLayer, { left: dx, right: -dx, top: dy, bottom: -dy, duration: stepT, ease: stepT < 0.5 ? "none" : "sine.inOut" }, tt);
       });
+      // Where the layer is at any moment, so captions can be kept clear of the head wherever it moves.
+      capShift = function (t) {
+        if (!shifts.length) return { dx: 0, dy: 0 };
+        if (t <= shifts[0].t) return shifts[0];
+        for (var k = 1; k < shifts.length; k++) {
+          if (t <= shifts[k].t) {
+            // Mirrors the tweens above: neighbouring samples blend; after a gap the layer holds, then moves during the last step.
+            var a = shifts[k - 1], b = shifts[k], gap = b.t - a.t, u = gap <= stepT * 1.5 ? (t - a.t) / (gap || 1) : Math.max(0, Math.min(1, (t - (b.t - stepT)) / stepT));
+            return { dx: a.dx + (b.dx - a.dx) * u, dy: a.dy + (b.dy - a.dy) * u };
+          }
+        }
+        return shifts[shifts.length - 1];
+      };
     }
     if (spec) {
       global.EMVCaptions.build({
@@ -160,7 +176,7 @@
         busySpans: global.EMVReel ? global.EMVReel.schedule(D.moments, D.words, D.duration)
           .filter(function (p) { return p.m.type === "icon" || p.m.type === "photo"; }).map(function (p) { return [p.t0, p.t1]; }) : [],
         gsap: o.gsap, tl: o.tl, layer: capLayer, words: capWords, style: D.style, W: D.W, H: D.H,
-        accent: D.accent, fixes: D.fixes, replace: D.replace, headTop: D.headTop, track: D.track, ramps: D.ramps, layout: layout,
+        accent: D.accent, fixes: D.fixes, replace: D.replace, headTop: D.headTop, track: D.track, ramps: D.ramps, layout: layout, shiftAt: capShift,
       });
     }
   }

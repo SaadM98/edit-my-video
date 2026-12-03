@@ -69,7 +69,10 @@ the order spoken). `layout`:
 
 **Nothing covers anything else.** The engine keeps one shared plan of who is where (`createLayout` in `engine/scene.js`):
 photos, icons and captions each reserve the space they use over time, and whatever is placed later steers around it.
-Captions go just above the head (centred or nudged sideways), or beside it, scored so they never sit on the face;
+Captions NEVER cover the speaker's face. `framing.json` holds a head box per sample (`hl`,`hr`,`top`,`hb`, fractions of
+the frame, from the cut-out mask); each caption group is moved up or down, then shrunk, until it clears the head (and
+the right-side buttons / bottom UI). Only the "In the scene" and "Behind You" styles go behind the cut-out, where the
+speaker is drawn in front of the words. Old projects get the head box added automatically. Captions go just above the head (centred or nudged sideways), or beside it, scored so they never sit on the face;
 photos orbit/float at chest and hip height, never at the face; icons pick a free spot (sides or the sky above); big
 bursts and black screens replace captions while they are up. If you add or move a moment by hand, keep this in mind:
 give it a different time from other big moments rather than stacking them.

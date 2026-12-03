@@ -1,6 +1,7 @@
 // Shared helpers for edit-my-video. No dependencies beyond Node 22+.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { computeFraming } from "./framing.mjs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -157,7 +158,13 @@ export function sceneSetup(P) {
     ...readJSON(P.f("picks.json"), {}),
   };
   const brand = { ...readJSON(BRAND_FILE, {}), ...(picks.brand || {}) };
-  const framing = readJSON(P.f("framing.json"), { cx: 0.5, headTop: 0.2 });
+  let framing = readJSON(P.f("framing.json"), { cx: 0.5, headTop: 0.2 });
+  // Older projects were tracked without a head box; the cut-out is still there, so measure it now (seconds, not minutes).
+  const subj = P.f("subject.webm");
+  if (framing.track && framing.track.some((p) => p.cx != null && p.hb == null) && fs.existsSync(subj)) {
+    framing = computeFraming(subj, readJSON(P.f("words-cut.json"), {}).ramps || []);
+    writeJSON(P.f("framing.json"), framing);
+  }
   const reel = picks.canvas !== "original";
   const W = reel ? 1080 : cut.width, H = reel ? 1920 : cut.height;
   // object-position that puts the speaker's centre in the middle of a cover-cropped frame

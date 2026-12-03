@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { groups } from "../scripts/takes.mjs";
+import { headOf } from "../scripts/framing.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 function load(file) {
@@ -87,4 +88,16 @@ test("takes: a restart is grouped, deliberate repetition is not", () => {
   const w = (t, s) => ({ text: t, start: s, end: s + 0.3 });
   const restart = [w("So", 0), w("the", 0.35), w("market", 0.7), w("is", 3), w("the", 3.35), w("market", 3.7), w("is", 4.05), w("strong", 4.4), w("today.", 4.75)];
   assert.ok(Array.isArray(groups(restart)));
+});
+
+test("head box: stops at the shoulders and covers the head width only", () => {
+  const H = 192, W = 108, rowMin = new Int16Array(H).fill(W), rowMax = new Int16Array(H).fill(-1), rowCnt = new Uint16Array(H);
+  for (let y = 40; y < 130; y++) { // head 12 wide for 20 rows, then shoulders 40 wide
+    const head = y < 60, a = head ? 48 : 34, b = head ? 59 : 73;
+    rowMin[y] = a; rowMax[y] = b; rowCnt[y] = b - a + 1;
+  }
+  const h = headOf(rowMin, rowMax, rowCnt, 40, 129);
+  assert.ok(h.hb > 55 / H && h.hb < 66 / H, "bottom at the neck, not the waist: " + h.hb);
+  assert.ok(h.hl >= 47 / W && h.hr <= 61 / W, "only the head width");
+  assert.equal(headOf(new Int16Array(H).fill(W), new Int16Array(H).fill(-1), new Uint16Array(H), 10, 20), null);
 });

@@ -67,23 +67,70 @@
     function at(t) {
       if (!tr.length) return fb;
       var lo = tr[0], hi = tr[tr.length - 1];
-      if (t <= lo.t) return px(lo);
-      if (t >= hi.t) return px(hi);
+      if (t <= lo.t) { var p0 = px(lo); if (lo.t - t > 0.3) p0.gone = true; return p0; }
+      if (t >= hi.t) { var p1 = px(hi); if (t - hi.t > 0.3) p1.gone = true; return p1; }
       for (var i = 1; i < tr.length; i++) {
         if (t <= tr[i].t) {
           var a = tr[i - 1], b = tr[i];
-          if (b.t - a.t > 0.5) return px(Math.abs(t - a.t) < Math.abs(b.t - t) ? a : b);
+          if (b.t - a.t > 0.5) { var near = Math.abs(t - a.t) < Math.abs(b.t - t) ? a : b, o2 = px(near); if (Math.abs(t - near.t) > 0.3) o2.gone = true; return o2; } // nobody tracked here (a clip without the speaker)
           var u = (t - a.t) / (b.t - a.t || 1), m = {};
-          ["cx", "top", "left", "right", "bottom"].forEach(function (k) { m[k] = a[k] + (b[k] - a[k]) * u; });
+          ["cx", "top", "left", "right", "bottom", "hl", "hr", "hb"].forEach(function (k) { if (a[k] != null && b[k] != null) m[k] = a[k] + (b[k] - a[k]) * u; });
           return px(m);
         }
       }
       return px(hi);
     }
-    function px(p) { return { cx: p.cx * w, top: p.top * h, left: p.left * w, right: p.right * w, bottom: p.bottom * h }; }
+    function px(p) {
+      var out = { cx: p.cx * w, top: p.top * h, left: p.left * w, right: p.right * w, bottom: p.bottom * h };
+      // The head: measured from the cut-out when the track has it, otherwise a safe (generous) estimate from the body box.
+      if (p.hl != null && p.hr != null && p.hb != null) out.head = { l: p.hl * w, r: p.hr * w, t: p.top * h, b: p.hb * h };
+      else {
+        var ph = out.bottom - out.top, hh = Math.max(0.05 * h, Math.min(0.16 * h, 0.2 * ph)), hw = Math.max(hh * 0.95, 0.3 * (out.right - out.left));
+        out.head = { l: out.cx - hw / 2, r: out.cx + hw / 2, t: out.top, b: out.top + hh };
+      }
+      return out;
+    }
     return { at: at, has: tr.length > 0, step: tr.length > 1 ? Math.max(0.1, tr[1].t - tr[0].t) : 0.125 };
   }
 
+
+  /**
+   * Captions never cover the face. For one caption group (its size, where it wants to sit and how long it is on
+   * screen) this checks the tracked head at every moment of the group, including the layer's own follow-the-speaker
+   * movement, and if the text would touch the head it moves below or above it, and only if neither fits, shrinks
+   * into the larger free space. Returns { mode: "none"|"below"|"above", y, scale } (y = the band edge in layer pixels).
+   */
+  function faceKeeper(o, W, H, A, portrait, SL, SR) {
+    var shiftAt = o.shiftAt || function () { return { dx: 0, dy: 0 }; };
+    var cx = (SL + (W - SR)) / 2, MY = 0.014 * H, MX = 0.025 * W;
+    var lo = 0.07 * H, hi = (portrait ? 0.8 : 0.9) * H - 0.02 * H; // above the top edge and clear of the bottom buttons
+    return function (g, top, h, w) {
+      var none = { mode: "none", y: top, scale: 1 };
+      if (!A.has) return none;
+      var band = null;
+      for (var t = g.start; t < g.end + 0.0625; t += 0.0625) {
+        var tt = Math.min(t, g.end), pa = A.at(tt), hd = pa.head, sft = shiftAt(tt);
+        if (pa.gone) continue; // the speaker is not on screen here, so there is no face to avoid
+        var l = cx - w / 2 + sft.dx, r = cx + w / 2 + sft.dx, ct = top + sft.dy, cb = ct + h;
+        if (l < hd.r + MX && r > hd.l - MX && ct < hd.b + MY && cb > hd.t - MY) {
+          var bt = hd.t - MY - sft.dy, bb = hd.b + MY - sft.dy;
+          band = band ? { t: Math.min(band.t, bt), b: Math.max(band.b, bb) } : { t: bt, b: bb };
+        }
+      }
+      if (!band) return none;
+      var below = band.b, above = band.t - h, okB = below + h <= hi, okA = above >= lo;
+      if (okB && (!okA || Math.abs(below - top) <= Math.abs(above - top))) return { mode: "below", y: band.b, scale: 1 };
+      if (okA) return { mode: "above", y: band.t, scale: 1 };
+      var roomB = hi - band.b, roomA = band.t - lo, useB = roomB >= roomA;
+      return { mode: useB ? "below" : "above", y: useB ? band.b : band.t, scale: Math.max(0.45, Math.min(1, Math.max(roomB, roomA) / h)) };
+    };
+  }
+  /** Apply a faceKeeper decision: shrink the text if it had to, then return the final top. */
+  function settle(fk, rows, inner, top) {
+    if (fk.mode === "none") return top;
+    if (fk.scale < 1) rows.forEach(function (r) { r.style.fontSize = Math.max(8, Math.round(parseFloat(r.style.fontSize) * fk.scale)) + "px"; });
+    return fk.mode === "below" ? fk.y : fk.y - inner.offsetHeight;
+  }
 
   var TRAIL = /[.,;:]+$/;
   var EMPH = /[0-9$%]/;
@@ -171,6 +218,7 @@
     var safeW = W - SL - SR, capW = Math.round(safeW * Math.min(1, L.maxW + 0.1));
     var groups = groupWords(o.words, style, o);
     var pendingBehind = false;
+    var keepClear = faceKeeper(o, W, H, sceneAnchors(o, W, H), portrait, SL, SR);
     if (spec.kinetic === "scene") {
       var anchors = sceneAnchors(o, W, H);
       groups.forEach(function (g, gi) { sceneGroup(g, gi, anchors); });
@@ -206,7 +254,9 @@
         size -= 2;
         line.style.fontSize = size + "px";
       }
-      box.style.top = Math.round(L.y * H - inner.offsetHeight / 2) + "px";
+      var topPx = L.y * H - inner.offsetHeight / 2;
+      topPx = settle(keepClear(g, topPx, inner.offsetHeight, inner.offsetWidth), [line], inner, topPx);
+      box.style.top = Math.round(topPx) + "px";
 
       // Timing
       tl.set(box, { visibility: "visible" }, Math.max(0, g.start - 0.04));
@@ -305,8 +355,9 @@
       var lastBig = lines.length ? lines[lines.length - 1].big : true;
       function geo(t) {
         var p = A.at(t), ph = p.bottom - p.top;
-        var headH = Math.max(0.045 * H, Math.min(0.14 * H, 0.17 * ph)), headW = headH * 0.8;
-        return { p: p, headH: headH, head: { l: p.cx - headW / 2, t: p.top, r: p.cx + headW / 2, b: p.top + headH }, body: { l: p.left, t: p.top, r: p.right, b: p.bottom } };
+        var headH = p.head.b - p.head.t;
+        void ph;
+        return { p: p, headH: headH, head: p.head, body: { l: p.left, t: p.top, r: p.right, b: p.bottom } };
       }
       function frac(a, b) {
         var w = Math.max(0, Math.min(a.r, b.r) - Math.max(a.l, b.l)), h = Math.max(0, Math.min(a.b, b.b) - Math.max(a.t, b.t));
@@ -412,6 +463,7 @@
       });
       var top = L.y * H - inner.offsetHeight / 2;
       top = Math.min(top, (portrait ? 0.74 : 0.9) * H - inner.offsetHeight);
+      top = settle(keepClear(g, top, inner.offsetHeight, inner.offsetWidth), lines.map(function (ln) { return ln.row; }), inner, top);
       box.style.top = Math.round(top) + "px";
       // Variant 4: tuck behind the head when there is sky/room above it.
       var iconNear = (o.busySpans || []).some(function (p) { return g.start < p[1] && g.end > p[0]; });

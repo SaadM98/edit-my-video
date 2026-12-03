@@ -33,7 +33,7 @@ Say "edit my video" and give it a clip, several home clips, or a clip plus photo
 | 2 | `scripts/transcribe.mjs` | words + exact timing (Parakeet, 30 s chunks), flags hidden ums from the audio level |
 | 3 | `scripts/plan.mjs` | cut list: pauses, ums, dead air, spoken "cut that" markers; retake hints; `--cut wA-wB` |
 | 4 | `scripts/render-cut.mjs` | tightened, colour-graded, loudness-normalised `cut.mp4` (frame-accurate joins, 30 ms fades) |
-| 5 | `scripts/cutout.mjs` | speaker cutout (`subject.webm`) + where the speaker sits (`framing.json`) |
+| 5 | `scripts/cutout.mjs` | speaker cutout (`subject.webm`) + where the speaker and their head sit (`framing.json`; captions are kept off the face using it) |
 | 6 | `picker/server.mjs` | the page: format, cuts, caption looks, graphics, photo layouts, export |
 | 3b | `scripts/takes.mjs` | groups repeated attempts of the same line and keeps the best (finished, full, no stumbles, later); `--apply` cuts the sure ones |
 | 7 | `scripts/compose.mjs` + `deliver.mjs` | only when the person presses Export: sound effects levelled against the measured voice, HyperFrames render, then `finish.mjs` (optional music that ducks under the voice, loudness −14 LUFS) and `qa.mjs` (quality check shown on the page), copied to the folder they chose |
