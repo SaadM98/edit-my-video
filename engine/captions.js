@@ -64,6 +64,8 @@
     var tr = (opt.track || []).filter(function (p) { return p && p.cx != null; });
     var fallbackTop = opt.headTop == null ? 0.2 : opt.headTop;
     var fb = { cx: 0.5 * w, top: fallbackTop * h, left: 0.3 * w, right: 0.7 * w, bottom: Math.min(0.9, fallbackTop + 0.4) * h };
+    // No tracked speaker at all: still give captions a head box to steer around (a generous estimate), so nothing crashes.
+    fb.head = { l: 0.4 * w, r: 0.6 * w, t: fb.top, b: fb.top + 0.16 * h };
     function at(t) {
       if (!tr.length) return fb;
       var lo = tr[0], hi = tr[tr.length - 1];

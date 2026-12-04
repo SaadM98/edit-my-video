@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { groups } from "../scripts/takes.mjs";
-import { headOf } from "../scripts/framing.mjs";
+import { headOf, isScenery } from "../scripts/framing.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 function load(file) {
@@ -15,6 +15,7 @@ function load(file) {
 }
 const { EMVFeel } = load("feel.js");
 const { EMVReel } = load("reel.js");
+const { EMVCaptions } = load("captions.js");
 const say = (text) => text.split(" ").map((t, i) => ({ id: "w" + i, text: t, start: i * 0.35, end: i * 0.35 + 0.3 }));
 const WORDS = say("We just sold this home for 1.2M and it was listed at 1.1M only last week. Prices are up 7% and buyers are bidding now and it is amazing");
 
@@ -100,4 +101,17 @@ test("head box: stops at the shoulders and covers the head width only", () => {
   assert.ok(h.hb > 55 / H && h.hb < 66 / H, "bottom at the neck, not the waist: " + h.hb);
   assert.ok(h.hl >= 47 / W && h.hr <= 61 / W, "only the head width");
   assert.equal(headOf(new Int16Array(H).fill(W), new Int16Array(H).fill(-1), new Uint16Array(H), 10, 20), null);
+});
+
+test("close-up speaker: shoulders as wide as the frame are still a person, a wide scene is not", () => {
+  assert.equal(isScenery(1.0, { hl: 0.23, hr: 0.69, hb: 0.6 }), false, "narrow head on full-width shoulders");
+  assert.equal(isScenery(1.0, { hl: 0.02, hr: 0.98, hb: 0.3 }), true, "wide all the way up = scenery");
+  assert.equal(isScenery(0.6, { hl: 0.1, hr: 0.9, hb: 0.3 }), false);
+});
+
+test("captions get a head box even when nobody was tracked (never crash, never skip the face guard)", () => {
+  for (const opt of [{ track: [], headTop: 0.25 }, { track: [{ t: 0, cx: null }, { t: 0.125, cx: null }] }, {}]) {
+    const a = EMVCaptions.anchors(opt, 1080, 1920), p = a.at(1);
+    assert.ok(p.head && p.head.b > p.head.t && p.head.r > p.head.l, JSON.stringify(opt));
+  }
 });
