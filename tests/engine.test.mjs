@@ -1,11 +1,12 @@
-// Run: node --test tests/
+// Run: node --test tests/*.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { groups } from "../scripts/takes.mjs";
-import { headOf, isScenery } from "../scripts/framing.mjs";
+import { headOf, isScenery, trackFromFaces } from "../scripts/framing.mjs";
+import { chosen, defaults, defaultState, parseHome } from "../scripts/library.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 function load(file) {
@@ -114,4 +115,92 @@ test("captions get a head box even when nobody was tracked (never crash, never s
     const a = EMVCaptions.anchors(opt, 1080, 1920), p = a.at(1);
     assert.ok(p.head && p.head.b > p.head.t && p.head.r > p.head.l, JSON.stringify(opt));
   }
+});
+
+// ---- Talking head + graphics -------------------------------------------------
+const { EMVPanels } = load("panels.js");
+const { EMVExplainer } = load("explainer.js");
+const panel = (id, at, extra) => ({ id, type: "panel", kind: "statement", text: "x", at, ...extra });
+
+test("panels run back to back, never overlap, and a long gap gives the speaker the full screen", () => {
+  const words = say(Array.from({ length: 60 }, (_, i) => "word" + i).join(" "));
+  const plan = EMVExplainer.schedule([panel("b", "w8", { until: "w12" }), panel("a", "w0", { until: "w6" }), panel("c", "w40")], words, 21);
+  assert.deepEqual(plan.map((p) => p.m.id), ["a", "b", "c"]);
+  assert.equal(plan[0].t0, 0);
+  assert.equal(plan[0].t1, plan[1].t0, "close panels join");
+  assert.ok(plan[1].t1 < plan[2].t0 - 1, "far panels leave a gap");
+});
+
+test("the explainer style never drafts graphics of its own", () => {
+  assert.deepEqual(EMVFeel.recipe("explainer", WORDS, []), []);
+});
+
+test("scene markup cannot run code or go online, and keeps what it needs", () => {
+  const attacks = ['<script>a()</script>', '<img src="x"onerror="alert(1)">', '<<embed>script>alert(1)</script>',
+    '<img srcset="https://x.test/a.png">', '<div onclick=b()></div>', '<iframe src="//x.test"></iframe>',
+    '<style>@import "https://x.test/a.css"; .a{background:url(https://x.test/b.png)}</style>', '<img src="https://x.test/c.png">'];
+  for (const a of attacks) {
+    const out = EMVPanels.sanitize(a);
+    assert.ok(!/<script|<embed|<iframe|\son\w+=|x\.test/i.test(out), a + " -> " + out);
+  }
+  const ok = '<style>.s1 b{animation:pop .3s both}</style><div class="s1" data-at="w1"><svg viewBox="0 0 10 10"><path d="M0 0L9 9"/></svg><img src="icons/house.png"><b data-circle="w2">Hi</b></div>';
+  const out = EMVPanels.sanitize(ok);
+  for (const keep of ['data-at="w1"', 'viewBox="0 0 10 10"', 'src="icons/house.png"', 'animation:pop', 'data-circle="w2"']) assert.ok(out.includes(keep), keep + " in " + out);
+});
+
+test("the bottom-half crop keeps the head in view and every scene gets a sound", () => {
+  const track = [{ t: 0, top: 0.3 }, { t: 1, top: 0.3 }];
+  assert.equal(EMVExplainer.cropFor(track, 0, 1, 0.2, 1920, 960), 506);
+  assert.equal(EMVExplainer.cropFor(null, 0, 1, 0.01, 1920, 960), 0);
+  const cues = EMVExplainer.cues({ moments: [panel("a", "w0"), panel("b", "w10")], words: WORDS, duration: 10 });
+  assert.equal(cues.filter((c) => c.key).length, 2);
+});
+
+test("motion library: reads the listing, and stars win over suggestions", () => {
+  const media = "https://media.prompt-motion.com/a-one";
+  const html = `<a aria-label="Tom &amp; Co, by @ann" href="/ann-1"><img src="${media}/poster.ab12.webp" style="aspect-ratio: 9 / 16"></a>` +
+    `<a href="/about">About</a><script>"${media}/preview.cd34.mp4"</script>`;
+  const items = parseHome(html);
+  assert.equal(items.length, 1);
+  assert.deepEqual([items[0].id, items[0].name, items[0].width, items[0].height], ["ann-1", "Tom & Co", 9, 16]);
+  const two = [{ id: "x" }, { id: "y" }];
+  assert.deepEqual(chosen({ items: two, state: { y: "pick" } }), [{ id: "y" }]);
+  assert.deepEqual(chosen({ items: two, state: { x: "favourite", y: "pick" } }), two);
+  const many = "abcdefg".split("").map((id) => ({ id }));
+  const state = Object.fromEntries(many.map((x, i) => [x.id, i < 6 ? "favourite" : "pick"]));
+  assert.equal(chosen({ items: many, state }).length, 6);
+});
+
+test("a new install starts with described picks, none of them hidden", () => {
+  const d = defaults();
+  assert.ok(Object.keys(d.suggested).length >= 12);
+  for (const [id, note] of Object.entries(d.suggested)) assert.ok(note.length > 20 && !d.removed.includes(id), id);
+  assert.equal(defaultState(d)[d.removed[0]], "removed");
+});
+
+test("split screen: the head sits near the top of the speaker's half, and no layout clashes at the first frame", () => {
+  const { EMVExplainer } = load("explainer.js");
+  const [p, none] = trackFromFaces([{ l: 0.35, r: 0.65, tp: 0.34, b: 0.6 }, null]);
+  assert.equal(none.cx, null);
+  assert.ok(p.top > 0.23 && p.top < 0.27 && p.hb > 0.6);
+  const crop = EMVExplainer.cropFor([{ t: 1, top: 0.26 }], 0, 3, 0.15, 1920, 960);
+  assert.equal(0.26 * 1920 - crop > 40 && 0.26 * 1920 - crop < 110, true);
+});
+
+test("scene markup: no breakout through a quoted style tag, no web loading through tricks", () => {
+  const { EMVPanels } = load("panels.js");
+  const clean = EMVPanels.sanitize;
+  const out = clean('<img alt="<style>" src=x onerror=alert(1) y="</style>">');
+  assert.ok(!/<[^>]*\sonerror=[^"]/i.test(out.replace(/"[^"]*"/g, '""')), out);
+  for (const bad of [
+    '<style>@im@import;port "https://e.example/a.css";</style>',
+    '<div style="background:&#117;rl(https://e.example/a.png)">x</div>',
+    '<svg><style>&#64;import "https://e.example/a.css"&#59;</style></svg>',
+    '<rect fill="&#117;rl(https://e.example/a.svg#p)"/>',
+    '<style>.a{background:ururl(x)l(https://e.example/a.png)}</style>',
+  ]) {
+    const got = clean(bad);
+    assert.ok(!/@import|&#|url\(\s*["']?https/i.test(got), got);
+  }
+  assert.equal(clean('<div class="a" data-at="w1">A &amp; B</div><style>.a{color:red}</style>'), '<div class="a" data-at="w1">A &amp; B</div><style>.a{color:red}</style>');
 });

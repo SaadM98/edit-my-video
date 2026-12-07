@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Motion library</title>
+<style>
+:root { --bg:#0a0a0b; --panel:#141417; --line:rgba(255,255,255,.1); --text:#f4f4f5; --muted:#8b8b93; --go:#ff7a3d; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, -apple-system, system-ui, sans-serif; }
+header { position: sticky; top: 0; z-index: 2; background: rgba(10,10,11,.94); border-bottom: 1px solid var(--line); padding: 14px 24px; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+p { margin: 0; color: var(--muted); }
+button, input { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; }
+button { cursor: pointer; }
+button.on { background: var(--text); color: #000; }
+.bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.bar input { flex: 1; min-width: 180px; }
+main { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; padding: 18px 24px 60px; }
+article { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+article.favourite { border-color: var(--go); }
+.media { aspect-ratio: 16 / 10; background: #000; position: relative; cursor: pointer; }
+.media img, .media video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.info { padding: 10px 12px; }
+.info b { display: block; }
+.info small { color: var(--muted); }
+.info a { color: var(--muted); }
+.acts { display: flex; gap: 6px; margin-top: 9px; }
+.star.on { background: var(--go); border-color: var(--go); color: #000; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Motion library</h1>
+  <p>Hover to play. <b>Star</b> the looks you want used: the graphics in your next videos are made from them. With fewer than 6 stars, suggested looks fill the gap. <b>Remove</b> the ones that make no sense (you can bring them back). After changing stars, ask Claude to remake a video's graphics.</p>
+  <div class="bar">
+    <button data-tab="all" class="on">All</button><button data-tab="favourite">Starred</button><button data-tab="pick">Suggested</button><button data-tab="removed">Removed</button>
+    <input id="q" type="search" placeholder="Search by name">
+  </div>
+</header>
+<main id="grid"></main>
+<script>
+(function () {
+  "use strict";
+  var items = [], state = {}, tab = "all";
+  var grid = document.getElementById("grid");
+  function el(tag, props, kids) {
+    var n = Object.assign(document.createElement(tag), props || {});
+    (kids || []).forEach(function (k) { n.appendChild(typeof k === "string" ? document.createTextNode(k) : k); });
+    return n;
+  }
+  // Only the library's own host is ever loaded, whatever the saved file says.
+  function safe(url, host) { return String(url || "").indexOf("https://" + host + "/") === 0 ? url : ""; }
+  function save(id, status) {
+    return fetch("/api/library", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: id, status: status }) })
+      .then(function (r) {
+        if (!r.ok) throw new Error("not saved");
+        if (status === "normal") delete state[id]; else state[id] = status;
+        render();
+      })
+      .catch(function () { alert("That did not save. Is the editor still running?"); });
+  }
+  function card(x) {
+    var st = state[x.id] || "normal";
+    var media = el("div", { className: "media" }, [el("img", { src: safe(x.poster, "media.prompt-motion.com"), loading: "lazy", alt: "" })]);
+    var video = null;
+    media.onmouseenter = function () {
+      if (!video) { video = el("video", { src: safe(x.preview, "media.prompt-motion.com"), muted: true, loop: true, playsInline: true }); media.appendChild(video); }
+      video.style.display = ""; video.play().catch(function () {});
+    };
+    media.onmouseleave = function () { if (video) { video.pause(); video.style.display = "none"; } };
+    var star = el("button", { className: "star" + (st === "favourite" ? " on" : ""), textContent: st === "favourite" ? "★ Starred" : "☆ Star" });
+    star.onclick = function () { save(x.id, st === "favourite" ? "normal" : "favourite"); };
+    var remove = el("button", { textContent: st === "removed" ? "Bring back" : "Remove" });
+    remove.onclick = function () { save(x.id, st === "removed" ? "normal" : "removed"); };
+    return el("article", { className: st }, [media, el("div", { className: "info" }, [
+      el("b", { textContent: x.name }),
+      el("small", {}, ["@" + x.author + (st === "pick" ? " · suggested" : "") + " · ", el("a", { href: safe(x.source, "prompt-motion.com"), target: "_blank", rel: "noopener noreferrer", textContent: "original" })]),
+      el("div", { className: "acts" }, [star, remove]),
+    ])]);
+  }
+  function render() {
+    var q = document.getElementById("q").value.trim().toLowerCase();
+    var list = items.filter(function (x) {
+      var st = state[x.id] || "normal";
+      var inTab = tab === "all" ? st !== "removed" : st === tab;
+      return inTab && (!q || x.name.toLowerCase().indexOf(q) >= 0);
+    });
+    var rank = function (x) { var v = { favourite: 0, pick: 1 }[state[x.id]]; return v == null ? 2 : v; };
+    list.sort(function (a, b) { return rank(a) - rank(b); });
+    var counts = { all: 0, favourite: 0, pick: 0, removed: 0 };
+    items.forEach(function (x) { var st = state[x.id]; if (st) counts[st] += 1; if (st !== "removed") counts.all += 1; });
+    document.querySelectorAll("[data-tab]").forEach(function (b) {
+      b.textContent = { all: "All", favourite: "Starred", pick: "Suggested", removed: "Removed" }[b.dataset.tab] + " " + counts[b.dataset.tab];
+      b.classList.toggle("on", b.dataset.tab === tab);
+    });
+    grid.replaceChildren.apply(grid, list.map(card));
+    if (!list.length) grid.appendChild(el("p", { textContent: items.length ? "Nothing here yet." : "The library could not be fetched. Check your internet, then reload." }));
+  }
+  document.querySelectorAll("[data-tab]").forEach(function (b) { b.onclick = function () { tab = b.dataset.tab; render(); }; });
+  document.getElementById("q").oninput = render;
+  fetch("/api/library").then(function (r) { return r.json(); }).then(function (d) { items = d.items; state = d.state; render(); })
+    .catch(function () { grid.textContent = "Could not load the library."; });
+})();
+</script>
+</body>
+</html>

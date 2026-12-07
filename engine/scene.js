@@ -104,6 +104,17 @@
       var seed = 7, rnd = function () { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
       for (var gt = 0; gt < D.duration; gt += 1 / 12) o.tl.set(grainEl, { x: Math.round((rnd() - 0.5) * 120), y: Math.round((rnd() - 0.5) * 120) }, gt);
     }
+    // "Talking head + graphics": panels, speaker in the bottom half, its own captions. Nothing else is layered on top.
+    if (global.EMVExplainer && global.EMVExplainer.isActive(D.moments)) {
+      global.EMVExplainer.build({
+        tl: o.tl, H: D.H, duration: D.duration, words: D.words, moments: D.moments, captions: D.style !== "none",
+        fixes: D.fixes, replace: D.replace, accent: D.accent, track: D.track, headTop: D.headTop, pos: D.pos,
+        iconBase: D.iconBase, photoBase: D.photoBase,
+        els: { frame: q("speaker-frame"), front: q("gfx-front"), caps: q("cap-top") },
+        videos: Array.prototype.slice.call(o.root.querySelectorAll("#speaker video")),
+      });
+      return;
+    }
     var spec = global.EMVCaptions.STYLES[D.style];
     var capLayer = spec && spec.behind ? q("behind") : q("cap-top");
     var layout = createLayout();

@@ -66,7 +66,8 @@ export function qa(P, file) {
     const perMin = lv.cues.length / Math.max(1 / 60, dur / 60);
     metrics.sfx = lv.cues.length; metrics.sfxPerMinute = +perMin.toFixed(1);
     if (hot.length) warn(`${hot.length} sound effect${hot.length > 1 ? "s are" : " is"} louder than your voice (${hot.slice(0, 3).map((c) => `${c.name} at ${c.t.toFixed(1)}s`).join(", ")}).`);
-    if (perMin > 16) warn(`${lv.cues.length} sound effects in ${dur.toFixed(0)}s is busy (aim for under 14 a minute).`, "info");
+    const limit = readJSON(P.f("picks.json"), {}).features?.panels ? 30 : 16;
+    if (perMin > limit) warn(`${lv.cues.length} sound effects in ${dur.toFixed(0)}s is busy (aim for under 14 a minute).`, "info");
   }
 
   // How busy is the edit? Restraint reads as expensive.

@@ -7,8 +7,11 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const FPS = 8, W = 108, H = 192, MIN_HEAD = 0.025;
+/** Raised when the tracker improves, so a file written by an older one is measured again. */
+export const FRAMING_VERSION = 2;
 const KEYS = ["cx", "top", "left", "right", "bottom", "hl", "hr", "hb"];
 
 /** The head inside one frame's mask: from the top row down to where the shoulders start. */
@@ -33,7 +36,12 @@ export function headOf(rowMin, rowMax, rowCnt, y0, y1) {
  */
 export function faceBoxes(video, count) {
   const bin = path.join(os.homedir(), ".cache", "edit-my-video", "detect");
-  if (!video || !fs.existsSync(video) || !fs.existsSync(bin)) return [];
+  if (!video || !fs.existsSync(video)) return [];
+  if (!fs.existsSync(bin)) { // first use on this computer
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    spawnSync("swiftc", ["-O", fileURLToPath(new URL("./detect.swift", import.meta.url)), "-o", bin], { stdio: "ignore" });
+  }
+  if (!fs.existsSync(bin)) return [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emv-face-"));
   try {
     spawnSync("ffmpeg", ["-v", "error", "-y", "-i", video, "-vf", `fps=${FPS},scale=270:-2`, path.join(dir, "%04d.jpg")]);
@@ -45,7 +53,7 @@ export function faceBoxes(video, count) {
       let best = null;
       for (const m of line.matchAll(/F\[([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\]/g)) {
         const [x, y, w, h] = [+m[1], +m[2], +m[3], +m[4]];
-        if (!best || w * h > best.area) best = { l: x, r: x + w, b: 1 - y, area: w * h }; // Vision's y runs from the bottom
+        if (!best || w * h > best.area) best = { l: x, r: x + w, tp: 1 - y - h, b: 1 - y, area: w * h }; // Vision's y runs from the bottom
       }
       if (name) byName.set(name, best);
     }
@@ -115,5 +123,24 @@ export function computeFraming(file, ramps = []) {
     : Object.fromEntries([["t", +p.t.toFixed(3)], ...KEYS.map((k) => [k, +p[k].toFixed(3)])])));
   const med = (a, d) => (a.length ? a.slice().sort((p, q) => p - q)[Math.floor(a.length / 2)] : d);
   const seen = out.filter((p) => p.cx != null);
-  return { cx: +med(seen.map((p) => p.cx), 0.5).toFixed(3), headTop: +med(seen.map((p) => p.top), 0.15).toFixed(3), samples: n, fps: FPS, track: out };
+  return { v: FRAMING_VERSION, cx: +med(seen.map((p) => p.cx), 0.5).toFixed(3), headTop: +med(seen.map((p) => p.top), 0.15).toFixed(3), samples: n, fps: FPS, track: out };
+}
+
+/** Head boxes from face detection alone, for a clip with no usable cut-out. Hair adds about a third above the face. */
+export function trackFromFaces(faces) {
+  const r = (v) => +Math.min(1, Math.max(0, v)).toFixed(3);
+  return faces.map((f, i) => {
+    const t = +(i / FPS).toFixed(3);
+    if (!f) return { t, cx: null };
+    const top = r(f.tp - 0.35 * (f.b - f.tp));
+    return { t, cx: r((f.l + f.r) / 2), top, left: r(f.l), right: r(f.r), bottom: r(f.b), hl: r(f.l - 0.02), hr: r(f.r + 0.02), hb: r(f.b + 0.015) };
+  });
+}
+
+export function faceFraming(video) {
+  const track = trackFromFaces(faceBoxes(video, Infinity));
+  const seen = track.filter((p) => p.cx != null);
+  if (!seen.length) return null;
+  const med = (k) => seen.map((p) => p[k]).sort((a, b) => a - b)[Math.floor(seen.length / 2)];
+  return { v: FRAMING_VERSION, cx: med("cx"), headTop: med("top"), samples: track.length, fps: FPS, track };
 }

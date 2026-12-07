@@ -70,17 +70,17 @@ export const roleCeiling = (name) => ROLE_CEILING.find(([re]) => re.test(name))[
  * recording is too hot for that kind of sound (a hit must never be louder than the person talking). Never turns up.
  * Also thins crowded cues: the same sound twice within 0.7 s, and more than ~14 per minute (clicks go first).
  */
-export function levelCues(cues, sfxFile, voiceDb, duration) {
+export function levelCues(cues, sfxFile, voiceDb, duration, perMinute = 14) {
   const kept = [];
   for (const c of [...cues].sort((a, b) => a.t - b.t)) {
     const prev = [...kept].reverse().find((k) => k.name === c.name);
     if (prev && c.t - prev.t < 0.7) continue;
     kept.push(c);
   }
-  const maxN = Math.max(4, Math.round((duration / 60) * 14));
+  const maxN = Math.max(4, Math.round((duration / 60) * perMinute));
   let list = kept;
   if (list.length > maxN) {
-    const weight = (c) => (/^(impact|riser)/.test(c.name) ? 3 : /^whoosh/.test(c.name) ? 2 : 1);
+    const weight = (c) => (c.key ? 4 : /^(impact|riser)/.test(c.name) ? 3 : /^whoosh/.test(c.name) ? 2 : 1);
     const drop = new Set([...list].sort((a, b) => weight(a) - weight(b) || b.t - a.t).slice(0, list.length - maxN));
     list = list.filter((c) => !drop.has(c));
   }

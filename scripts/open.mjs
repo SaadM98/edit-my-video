@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { TOOL_DIR, project } from "./lib.mjs";
+import { TOOL_DIR, project, readJSON } from "./lib.mjs";
 
 const P = project(process.argv[2]);
 const quiet = process.argv.includes("--no-open");
@@ -29,5 +29,8 @@ for (let p = 4777; p < 4800 && port == null; p++) {
 }
 if (port == null) throw new Error("No free port between 4777 and 4799.");
 const url = `http://localhost:${port}`;
+const scenes = readJSON(P.f("moments.json"), { moments: [] }).moments.filter((m) => m.type === "panel");
+const looks = new Set(scenes.map((m) => m.from)).size;
+if (looks < Math.min(scenes.length, 6)) console.warn(`WARNING: ${scenes.length} graphics use only ${looks} library look(s). Give each its own (GUIDE.md 5a).`);
 if (!quiet && process.platform === "darwin") spawnSync("open", [url]);
 console.log(url);

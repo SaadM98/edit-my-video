@@ -1,6 +1,6 @@
 ---
 name: edit-my-video
-description: Turn a talking-to-camera clip, home-tour clips or a video with photos (agents, creators, anyone) into a post-ready 9:16 Reel/TikTok/Short: gentle cuts, an optional camera that zooms in and keeps the speaker centred, captions that sit around the speaker in the scene, speed ramps on walk-arounds, photos that float or orbit around the speaker, graphics and sound effects, with a page where the person picks the look and exports. Free and local. Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
+description: Turn a talking-to-camera clip, home-tour clips or a video with photos (agents, creators, anyone) into a post-ready 9:16 Reel/TikTok/Short: gentle cuts, an optional camera that zooms in and keeps the speaker centred, captions that sit around the speaker in the scene, a split-screen "talking head + graphics" style with a designed graphic on every line, speed ramps on walk-arounds, photos that float or orbit around the speaker, graphics and sound effects, with a page where the person picks the look and exports. Free and local. Use when the user gives or drops a video file and asks to edit it, cut it, caption it, "make it look professional", or make a reel/short from it.
 ---
 
 # Edit my video

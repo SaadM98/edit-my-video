@@ -1,7 +1,7 @@
 // Shared helpers for edit-my-video. No dependencies beyond Node 22+.
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import { computeFraming } from "./framing.mjs";
+import { computeFraming, faceFraming, FRAMING_VERSION } from "./framing.mjs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -145,8 +145,18 @@ export function findSfxDir() {
 }
 
 /** The parts of an edit someone can switch on or off. Most videos: captions + light touches. */
-export const FEATURE_DEFAULTS = { cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true, ramps: true, photos: true };
+export const FEATURE_DEFAULTS = { cuts: true, captions: true, graphics: true, fullscreen: false, zoom: true, sfx: true, audio: true, ramps: true, photos: true, panels: false };
 const FULLSCREEN = new Set(["list", "big", "cta"]);
+
+/** A hand-written panel from <project>/panels/, cleaned of anything that could run code or go online. */
+function customPanel(P, file) {
+  if (!/^panels\/[\w-]+\.html$/.test(String(file || ""))) return "";
+  const full = P.f(file);
+  if (!fs.existsSync(full)) { console.warn(`Custom panel not found: ${file}`); return ""; }
+  const shim = {};
+  new Function("window", "globalThis", fs.readFileSync(path.join(TOOL_DIR, "engine", "panels.js"), "utf8"))(shim, shim);
+  return shim.EMVPanels.sanitize(fs.readFileSync(full, "utf8"));
+}
 
 /** Everything both the picker and the render need to build the same scene. */
 export function sceneSetup(P) {
@@ -159,10 +169,17 @@ export function sceneSetup(P) {
   };
   const brand = { ...readJSON(BRAND_FILE, {}), ...(picks.brand || {}) };
   let framing = readJSON(P.f("framing.json"), { cx: 0.5, headTop: 0.2 });
-  // Older projects were tracked without a head box; the cut-out is still there, so measure it now (seconds, not minutes).
+  // An older tracker left no head box, or found nobody at all; the cut-out is still there, so measure it again (seconds).
   const subj = P.f("subject.webm");
-  if (framing.track && framing.track.some((p) => p.cx != null && p.hb == null) && fs.existsSync(subj)) {
+  const tracked = () => (framing.track || []).some((p) => p.cx != null);
+  if (framing.v !== FRAMING_VERSION && framing.track && (!tracked() || framing.track.some((p) => p.cx != null && p.hb == null)) && fs.existsSync(subj)) {
     framing = computeFraming(subj, readJSON(P.f("words-cut.json"), {}).ramps || []);
+    writeJSON(P.f("framing.json"), framing);
+  }
+  // The split screen cannot place the speaker without knowing where the head is: fall back to face detection, once.
+  const written = readJSON(P.f("moments.json"), { moments: [] }).moments || [];
+  if (picks.features?.panels && written.some((m) => m.type === "panel") && !tracked() && !framing.facesTried && fs.existsSync(P.f("cut.mp4"))) {
+    framing = { ...(faceFraming(P.f("cut.mp4")) || framing), facesTried: true };
     writeJSON(P.f("framing.json"), framing);
   }
   const reel = picks.canvas !== "original";
@@ -177,9 +194,13 @@ export function sceneSetup(P) {
   if (!features.captions) picks.style = "none";
   picks.punch = features.zoom && picks.punch !== false;
   picks.sfx = features.sfx && picks.sfx !== false;
-  const allowed = (m) => (m.type === "photo" ? features.photos : FULLSCREEN.has(m.type) ? features.fullscreen : features.graphics);
-  const moments = (readJSON(P.f("moments.json"), { moments: [] }).moments || [])
-    .map((m) => ({ ...m, off: picks.momentsOff.includes(m.id) || !allowed(m) }));
+  // Panels ("Talking head + graphics") are a whole look of their own: they replace the other graphics, never stack on them.
+  // Switching scenes on when none were written must not wipe the other graphics.
+  // A scene whose file is missing or empty is left out, never shown as a blank block.
+  const scenes = written.map((m) => (m.type === "panel" ? { ...m, html: customPanel(P, m.file) } : m));
+  const split = features.panels && scenes.some((m) => m.type === "panel" && m.html);
+  const allowed = (m) => (split ? m.type === "panel" : m.type === "panel" ? false : m.type === "photo" ? features.photos : FULLSCREEN.has(m.type) ? features.fullscreen : features.graphics);
+  const moments = scenes.map((m) => ({ ...m, off: picks.momentsOff.includes(m.id) || !allowed(m) || (m.type === "panel" && !m.html) }));
   return { cut, picks, brand, framing, W, H, pos, moments };
 }
 

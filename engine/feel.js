@@ -14,6 +14,7 @@
   // full-screen moments, stamps/banners (only when the speaker really says it) and photos / B-roll.
   var STAMPS = [[/^sold$/i, "SOLD"], [/^(reduced|dropped|lowered)$/i, "PRICE DROP"], [/^(listed|listing)$/i, "JUST LISTED"]];
   var RECIPES = {
+    explainer: { panels: true },
     simple:   {},
     bold:     { burst: 6, shake: 3, big: 1, gap: 2.2, stamps: STAMPS },
     numbers:  { stat: 4, burst: 1, big: 1, gap: 2.4, words: /^(first|second|third|tip|mistake|avoid|never|always|reduced|record)$/i },
@@ -61,7 +62,7 @@
     return out;
   }
 
-  var SMALL = { photo: 1, icon: 1, push: 1, shake: 1, mono: 1 };
+  var SMALL = { photo: 1, icon: 1, push: 1, shake: 1, mono: 1, panel: 1 }; // panels belong to their own style, so they block nothing
 
   function busy(existing, t0, t1, words) {
     var at = function (id) { var w = words.filter(function (x) { return x.id === id; })[0]; return w ? w.start : null; };
@@ -77,6 +78,7 @@
     if (!words || !words.length) return []; // silent footage: no spoken words to hang graphics on
     var r = RECIPES[presetId] || {}, out = [], used = [], n = { b: 0, s: 0, k: 0 };
     existing = (existing || []).filter(function (m) { return !m.auto; });
+    if (r.panels) return []; // scenes are written from the motion library for each video, never drafted here
     var free = function (t) { return used.every(function (u) { return Math.abs(u - t) >= (r.gap || 2.6); }) && !busy(existing, t - 0.2, t + 1.8, words); };
     var take = function (t) { used.push(t); };
     var idAt = function (i) { return words[Math.min(words.length - 1, i)].id; };
@@ -135,6 +137,7 @@
   /** A plain sentence on what this style adds, shown on the Style step. */
   function describe(presetId) {
     var r = RECIPES[presetId] || {}, bits = [];
+    if (r.panels) return "adds a motion graphic from your library above you on every line";
     if (r.burst) bits.push("up to " + r.burst + " big-word moment" + (r.burst > 1 ? "s" : "") + " on your key words");
     if (r.stat) bits.push("number cards on the figures you say");
     if (r.shake) bits.push("impact shakes");

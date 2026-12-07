@@ -19,8 +19,9 @@ const { cut, picks, brand, framing, W, H, pos, moments } = sceneSetup(P);
 
 const engine = (f) => fs.readFileSync(path.join(TOOL_DIR, "engine", f), "utf8");
 const shim = {};
-for (const f of ["captions.js", "graphics.js", "reel.js", "scene.js"]) new Function("window", "globalThis", engine(f))(shim, shim);
-const { EMVCaptions, EMVGraphics, EMVReel, EMVScene } = shim;
+for (const f of ["captions.js", "graphics.js", "reel.js", "panels.js", "explainer.js", "scene.js"]) new Function("window", "globalThis", engine(f))(shim, shim);
+const { EMVCaptions, EMVGraphics, EMVReel, EMVPanels, EMVExplainer, EMVScene } = shim;
+const explainer = EMVExplainer.isActive(moments);
 
 const R = P.f("render");
 const A = path.join(R, "assets");
@@ -37,10 +38,10 @@ place(path.join(TOOL_DIR, "assets/vendor/gsap.min.js"), path.join(A, "gsap.min.j
 // Speaker cutout: needed for Behind You captions and hook titles behind the head.
 const subj = P.f("subject.webm");
 const hasCutout = fs.existsSync(subj) && fs.statSync(subj).mtimeMs > fs.statSync(P.f("cut.mp4")).mtimeMs;
-const behind = Boolean(EMVCaptions.STYLES[picks.style]?.behind);
+const behind = !explainer && Boolean(EMVCaptions.STYLES[picks.style]?.behind);
 if (behind && !hasCutout) throw new Error("Behind You needs the speaker cutout: run cutout.mjs first.");
 // Things that sit behind the speaker beyond the opening title need the whole cutout.
-const behindAll = behind || ["negative", "stack"].includes(picks.style) || moments.some((m) => EMVReel.needsBehind(m));
+const behindAll = !explainer && (behind || ["negative", "stack"].includes(picks.style)) || moments.some((m) => EMVReel.needsBehind(m));
 const useCutout = hasCutout && (behindAll || moments.some((m) => m.type === "hook" && !m.off));
 // Disk-lean: Behind You captions need the whole cutout; a hook title only needs its few seconds.
 let cutoutWin = null;
@@ -60,13 +61,18 @@ if (D > 120.5) throw new Error(`This edit is ${D.toFixed(0)}s; the maximum is 2:
 fs.mkdirSync(path.join(A, "icons"), { recursive: true });
 for (const m of moments.filter((x) => !x.off)) {
   if (m.type === "icon") place(path.join(TOOL_DIR, "assets/icons", (m.name || "sparkles") + ".png"), path.join(A, "icons", (m.name || "sparkles") + ".png"));
+  if (m.type === "panel") for (const [, dir, file] of String(m.html || "").matchAll(/(?:src|href)="(photos|icons)\/([^"]+)"/g)) {
+    const from = dir === "icons" ? path.join(TOOL_DIR, "assets/icons", file) : P.f(path.join("photos", file));
+    fs.mkdirSync(path.join(A, dir), { recursive: true });
+    if (fs.existsSync(from)) place(from, path.join(A, dir, file));
+  }
   if (m.type === "photo") for (const src of [].concat(m.src || [])) {
     fs.mkdirSync(path.dirname(path.join(A, src)), { recursive: true });
     place(P.f(src), path.join(A, src));
   }
 }
 const data = {
-  W, H, duration: D, look: picks.look, transition: picks.transition, style: picks.style, accent: picks.accent, theme: picks.theme,
+  W, H, pos, duration: D, look: picks.look, transition: picks.transition, style: picks.style, accent: picks.accent, theme: picks.theme,
   gfxAccent: picks.gfxAccent || brand.accent || null, brand, moments, words: cut.words, joins: cut.joins,
   punch: picks.punch !== false, fixes: picks.fixes, replace: picks.replace, hasCutout: useCutout, headTop: framing.headTop,
   iconBase: "assets/icons/", photoBase: "assets/", track: framing.track || null, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [],
@@ -77,12 +83,12 @@ let sfxTags = "";
 const sfxDir = picks.sfx !== false ? findSfxDir() : null;
 if (sfxDir) {
   const manifest = readJSON(path.join(sfxDir, "manifest.json"), {});
-  const wanted = EMVGraphics.cues({ moments, words: cut.words, duration: D })
-    .concat(EMVReel.cues({ moments, words: cut.words, duration: D, joins: cut.joins, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [], punch: picks.punch !== false, transition: picks.transition }))
+  const wanted = (explainer ? EMVExplainer.cues({ moments, words: cut.words, duration: D }) : EMVGraphics.cues({ moments, words: cut.words, duration: D })
+    .concat(EMVReel.cues({ moments, words: cut.words, duration: D, joins: cut.joins, clipJoins: cut.clipJoins || [], ramps: cut.ramps || [], punch: picks.punch !== false, transition: picks.transition })))
     .filter((c) => manifest[c.name]);
   // Levelled against THIS speaker's measured voice (a hit is never louder than the person talking) and thinned when crowded.
   const voiceDb = voicePeak(P.f("cut.mp4"), cut.words);
-  const cues = levelCues(wanted, (name) => path.join(sfxDir, manifest[name].file), voiceDb, D);
+  const cues = levelCues(wanted, (name) => path.join(sfxDir, manifest[name].file), voiceDb, D, explainer ? 28 : 14);
   writeJSON(P.f("sfx-levels.json"), { voiceDb, wanted: wanted.length, cues });
   cues.forEach((c, i) => {
     const meta = manifest[c.name];
@@ -94,7 +100,7 @@ if (sfxDir) {
   console.log(`Sound effects: ${cues.length} (of ${wanted.length} wanted), voice peaks ${voiceDb} dBFS`);
 } else fs.rmSync(P.f("sfx-levels.json"), { force: true });
 
-const css = [EMVCaptions.fontFaceCSS("assets/fonts/"), EMVCaptions.css(), EMVGraphics.css(), EMVReel.css(), EMVScene.css()].join("\n");
+const css = [EMVCaptions.fontFaceCSS("assets/fonts/"), EMVCaptions.css(), EMVGraphics.css(), EMVReel.css(), EMVPanels.css(), EMVScene.css()].join("\n");
 const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -123,10 +129,16 @@ ${engine("graphics.js")}
 ${engine("reel.js")}
 </script>
 <script>
+${engine("panels.js")}
+</script>
+<script>
+${engine("explainer.js")}
+</script>
+<script>
 ${engine("scene.js")}
 </script>
 <script>
-window.EMV_DATA = ${JSON.stringify(data)};
+window.EMV_DATA = ${JSON.stringify(data).replace(/</g, "\\u003c")};
 EMVCaptions.loadFonts().then(function () {
   var tl = gsap.timeline({ paused: true });
   EMVScene.build({ gsap: gsap, tl: tl, root: document.getElementById("root"), data: window.EMV_DATA });

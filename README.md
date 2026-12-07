@@ -5,7 +5,7 @@ post-ready 9:16 video (Reels, TikTok, Shorts). A camera that zooms in and follow
 around them in the scene, photos that float or orbit around them, speed ramps on walk-arounds, graphics and sound
 effects. Claude Code or Codex prepares it; you pick the look and export on a local page.
 
-Nothing leaves your computer. The only cost is your Claude subscription.
+Your video never leaves your computer. The only cost is your Claude subscription.
 
 ## Install (Mac with Apple Silicon)
 
@@ -21,9 +21,18 @@ version each time a video is edited.
 
 Say "edit my video" and give it a clip, several home clips, or a clip plus photos. A page opens:
 
-1. **Style:** pick the kind of video (talking head, talking head + photos, home tour, you + home clips), then one of six styles that decide how it comes out: Simple & clean (captions only), Bold & loud (big words, shakes, full-screen moments, stamps), Numbers & market (figures count up), Listing showcase (your photos + price graphics), Luxury & cinematic (serif, film colours, photos as a backdrop), Home tour (room names, whips).
+1. **Style:** pick the kind of video (talking head, talking head + photos, home tour, you + home clips), then one of seven styles that decide how it comes out: Talking head + graphics (you underneath, a motion graphic on every line, made in the style of entries you star in the Motion library), Simple & clean (captions only), Bold & loud (big words, shakes, full-screen moments, stamps), Numbers & market (figures count up), Listing showcase (your photos + price graphics), Luxury & cinematic (serif, film colours, photos as a backdrop), Home tour (room names, whips).
 2. **Cuts, Text, Captions, Extras:** go through the steps; the preview is exactly what gets rendered. Extras holds the colour look, transitions, sound effects and optional music.
 3. **Export:** choose a folder, name the file, press Export. Nothing is saved before that.
+
+## Motion library
+
+The **Talking head + graphics** style makes each graphic from a different look in your motion library (the examples at
+prompt-motion.com). It is set up on first use: the list is fetched and a starting set of looks is suggested. Click
+**Motion library** at the top of the editor page to star the ones you want or remove the ones you do not. After your first
+video, press **Like** or **Don't use** under each graphic in the Extras step; later videos follow those choices. Browsing and
+building graphics needs internet; your video is never sent anywhere. The examples belong to their creators and are not
+included in this repository.
 
 ## How it works
 
@@ -39,7 +48,7 @@ Say "edit my video" and give it a clip, several home clips, or a clip plus photo
 | 7 | `scripts/compose.mjs` + `deliver.mjs` | only when the person presses Export: sound effects levelled against the measured voice, HyperFrames render, then `finish.mjs` (optional music that ducks under the voice, loudness −14 LUFS) and `qa.mjs` (quality check shown on the page), copied to the folder they chose |
 
 `engine/captions.js`, `engine/graphics.js`, `engine/reel.js` and `engine/scene.js` are shared by the preview page and
-the final render, so what you pick is exactly what renders. `engine/feel.js` holds the six styles' recipes (what each adds from the spoken words; it only ever replaces graphics it added itself).
+the final render, so what you pick is exactly what renders. `engine/feel.js` holds the styles' recipes (what each adds from the spoken words; it only ever replaces graphics it added itself).
 
 ## Licences
 
@@ -52,7 +61,7 @@ retaken line, levelling sound effects against the speaker's measured voice, duck
 finished video. The code here is written for this project's own pipeline.
 
 ## For whoever changes this skill
-Run `node --test tests/` before committing (style recipes, transitions, take picking).
+Run `node --test tests/*.test.mjs` before committing (style recipes, transitions, take picking).
 
 Everyone's copy updates itself: `SKILL.md` is a tiny stub that runs `git pull` and then reads `GUIDE.md`. So:
 

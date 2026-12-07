@@ -7,6 +7,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import { TOOL_DIR, findSfxDir, project, readJSON, sceneSetup, writeJSON } from "../scripts/lib.mjs";
+import { ensureLibrary, loadLibrary, setStatus } from "../scripts/library.mjs";
 
 const P = project(process.argv[2]);
 const feelShim = {};
@@ -60,11 +61,16 @@ const send = (res, code, body) => {
   res.end(JSON.stringify(body));
 };
 
+// The editor page shows graphics written by an AI: it may only run and load its own files, and talk to this server.
+const PAGE_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+  "media-src 'self' blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'";
+
 function serveFile(req, res, file) {
   if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) return send(res, 404, { error: "not found" });
   const size = fs.statSync(file).size;
   const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
   const head = { "content-type": type, "accept-ranges": "bytes", "cache-control": "no-store" };
+  if (file === path.join(TOOL_DIR, "picker", "index.html")) head["content-security-policy"] = PAGE_POLICY;
   const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
   if (!m) {
     res.writeHead(200, { ...head, "content-length": size });
@@ -109,6 +115,8 @@ function state() {
     scene: sc && { W: sc.W, H: sc.H, pos: sc.pos, framing: sc.framing, brand: sc.brand, moments: sc.moments },
     format: meta.format || null,
     photos: meta.photos || [],
+    looks: looks(), // which library entry each graphic was made from, and what the person thinks of it
+    musicPrompts: fs.existsSync(P.f("music-prompts.txt")) ? fs.readFileSync(P.f("music-prompts.txt"), "utf8") : "",
     post: fs.existsSync(P.f("post.txt")) ? fs.readFileSync(P.f("post.txt"), "utf8") : "",
     delivered: readJSON(P.f("delivered.json"), null),
     qa: readJSON(P.f("qa.json"), null),
@@ -124,6 +132,14 @@ function state() {
   };
 }
 
+function looks() {
+  try {
+    const { items, state } = loadLibrary();
+    return Object.fromEntries(items.map((x) => [x.id, { name: x.name, status: state[x.id] || "normal" }]));
+  }
+  catch (e) { console.warn(e.message); return {}; }
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const p = decodeURIComponent(new URL(req.url, "http://local").pathname);
@@ -134,9 +150,17 @@ const server = http.createServer(async (req, res) => {
       if (p.startsWith("/p/")) return serveFile(req, res, inside(P.root, p.slice(3)));
       if (p.startsWith("/sfx/")) { const d = findSfxDir(); return serveFile(req, res, d && inside(d, p.slice(5))); }
       if (p === "/api/state") return send(res, 200, state());
+      if (p === "/library") return serveFile(req, res, path.join(TOOL_DIR, "picker", "library.html"));
+      if (p === "/api/library") {
+        await ensureLibrary().catch((e) => console.warn("Motion library not fetched:", e.message)); // offline: shows as empty
+        return send(res, 200, loadLibrary());
+      }
     }
     if (req.method === "POST") {
       const body = await readBody(req);
+      if (p === "/api/library") {
+        return setStatus(body.id, body.status) ? send(res, 200, { ok: true }) : send(res, 400, { error: "unknown item or status" });
+      }
       if (p === "/api/cuts") {
         const edit = readJSON(P.f("edit.json"), {});
         if (Array.isArray(body.off)) edit.off = body.off.filter((x) => typeof x === "string");
