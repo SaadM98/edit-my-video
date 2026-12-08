@@ -6,7 +6,7 @@
 // cut.mp4) and framing.json ({ cx, headTop }: where the speaker sits, 0..1).
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
-import { hyperframesCmd, project, readJSON, run, writeJSON } from "./lib.mjs";
+import { project, readJSON, removeBackground, run, writeJSON } from "./lib.mjs";
 import { swap } from "./platform.mjs";
 import { computeFraming } from "./framing.mjs";
 
@@ -35,8 +35,7 @@ if (!fresh()) {
       // measured ~3.4 frames/s on Apple silicon plus ~12 s of start-up (a 30 s clip is about 4½ minutes).
       const secs = Number(run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src]).trim()) || 30;
       writeJSON(P.f("cutout.progress.json"), { startedAt: Date.now(), estSeconds: Math.round((secs * 30) / (process.arch === "arm64" && process.platform === "darwin" ? 3.4 : 0.9) + 12) });
-      const { cmd, args, env, cwd } = hyperframesCmd(["remove-background", src, "-o", tmp, "--quality", "balanced"]);
-      run(cmd, args, { env, cwd, stdio: ["ignore", "inherit", "inherit"] });
+      removeBackground(src, tmp, "balanced", { stdio: ["ignore", "inherit", "inherit"] });
       if (fs.statSync(src).mtimeMs !== cutStamp) {
         fs.rmSync(tmp, { force: true });
         throw new Error("The video was re-cut while this ran — run cutout.mjs again.");

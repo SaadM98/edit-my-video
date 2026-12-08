@@ -56,7 +56,8 @@ if (Get-Command winget -ErrorAction SilentlyContinue) {
 Step "3/6 Speech-to-text and face detection (they run on this computer)"
 New-Item -ItemType Directory -Force $Cache | Out-Null
 if (-not (Test-Path $Python)) { uv venv --python cpython-3.12-windows-x86_64-none $Venv -q; Check "Creating the Python folder" }
-uv pip install -q --python $Python "onnx-asr[cpu,hub]" opencv-python-headless pillow-heif
+# onnxruntime-directml also lets the cut-out use the graphics chip.
+uv pip install -q --python $Python "onnx-asr[hub]" onnxruntime-directml opencv-python-headless pillow-heif
 Check "Installing speech-to-text"
 & $Python (Join-Path $T "scripts\transcribe.py") --download
 Check "Downloading the speech model"
@@ -69,6 +70,13 @@ function Get-Model($folder, $name, $hash) {
 }
 Get-Model "face_detection_yunet" "face_detection_yunet_2023mar.onnx" "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
 Get-Model "object_detection_yolox" "object_detection_yolox_2022nov.onnx" "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
+# The speaker cut-out model (the same file the renderer uses), for the graphics chip.
+$U2 = Join-Path $Cache "u2net_human_seg.onnx"
+$U2Hash = "01eb6a29a5c4d8edb30b56adad9bb3a2a0535338e480724a213e0acfd2d1c73c"
+if (-not (Test-Path $U2) -or (Get-FileHash $U2 -Algorithm SHA256).Hash -ne $U2Hash) {
+  Invoke-WebRequest -UseBasicParsing -OutFile $U2 "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx"
+  if ((Get-FileHash $U2 -Algorithm SHA256).Hash -ne $U2Hash) { Remove-Item $U2; throw "The cut-out model did not download correctly. Run the installer again." }
+}
 Ok "Speech-to-text and face detection installed"
 
 Step "4/6 Video renderer (HyperFrames) and sound effects"

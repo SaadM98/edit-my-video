@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { hyperframesCmd } from "./lib.mjs";
+import { removeBackground } from "./lib.mjs";
 import { detectFaces } from "./platform.mjs";
 
 const TRACK_FPS = 6;     // person measurements per second
@@ -41,8 +41,7 @@ export function trackPerson(file, info, workDir, tag) {
   const prox = path.join(workDir, `${tag}-prox.mp4`), alpha = path.join(workDir, `${tag}-prox.webm`);
   spawnSync("ffmpeg", ["-v", "error", "-y", "-i", file, "-vf", `fps=${TRACK_FPS},scale=${w}:-2`, "-c:v", "libx264", "-crf", "20", "-an", prox]);
   if (!fs.existsSync(prox)) return [];
-  const { cmd, args, env, cwd } = hyperframesCmd(["remove-background", prox, "-o", alpha, "--quality", "fast"]);
-  spawnSync(cmd, args, { env, cwd, stdio: "ignore" });
+  try { removeBackground(prox, alpha, "fast", { stdio: "ignore" }); } catch (e) { console.warn(`Could not follow the speaker: ${e.message.split("\n")[0]}`); }
   if (!fs.existsSync(alpha)) return [];
   const W = 192, H = Math.max(8, Math.round((W * info.height) / info.width));
   const r = spawnSync("ffmpeg", ["-v", "error", "-c:v", "libvpx-vp9", "-i", alpha, "-vf", `alphaextract,scale=${W}:${H}`,

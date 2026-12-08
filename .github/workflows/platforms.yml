@@ -51,6 +51,10 @@ jobs:
           curl -fsSL -o "$HOME/.cache/edit-my-video/object_detection_yolox_2022nov.onnx" $Z/object_detection_yolox/object_detection_yolox_2022nov.onnx
           for f in lena.jpg messi5.jpg; do curl -fsSL -o "$RUNNER_TEMP/$f" https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/$f; done
           node tests/face-parity.mjs "$RUNNER_TEMP/lena.jpg" "$RUNNER_TEMP/messi5.jpg"
+      - name: Graphics-chip cut-out gives the same picture
+        if: (success() || failure()) && matrix.os == 'windows-latest'
+        shell: bash
+        run: node tests/gpu-cutout.mjs
       - name: Make a video, start to finish
         if: success() || failure()
         shell: bash

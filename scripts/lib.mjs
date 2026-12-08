@@ -5,7 +5,7 @@ import { computeFraming, faceFraming, FRAMING_VERSION } from "./framing.mjs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { extendPath, isWin, shortenFfmpegArgs } from "./platform.mjs";
+import { extendPath, isWin, shortenFfmpegArgs, venvPython } from "./platform.mjs";
 export { has } from "./platform.mjs";
 
 extendPath();
@@ -135,6 +135,20 @@ export function hyperframesCmd(args) {
   const cwd = path.join(os.homedir(), ".cache", "edit-my-video");
   fs.mkdirSync(cwd, { recursive: true });
   return { cmd: npx, args: [...pre, "-y", `hyperframes@${HF_VERSION}`, ...args], env, cwd };
+}
+
+/** Speaker cut-out (transparent .webm). Windows tries the graphics chip first (cutout.py checks itself). */
+export function removeBackground(src, out, quality, opts = {}) {
+  if (isWin && process.arch === "x64" && fs.existsSync(venvPython())) {
+    const v = probe(src);
+    const crf = { fast: "30", balanced: "18" }[quality];
+    const r = spawnSync(venvPython(), [path.join(TOOL_DIR, "scripts", "cutout.py"), src, out, String(v.width), String(v.height), String(v.fps), crf],
+      { windowsHide: true, stdio: "inherit", ...opts });
+    if (r.status === 0 && fs.existsSync(out)) return;
+    fs.rmSync(out, { force: true });
+  }
+  const { cmd, args, env, cwd } = hyperframesCmd(["remove-background", src, "-o", out, "--quality", quality]);
+  run(cmd, args, { env, cwd, ...opts });
 }
 
 /** Saved once per person: name, title, brokerage, phone, website, accent. */
