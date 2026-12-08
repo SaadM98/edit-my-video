@@ -1,7 +1,17 @@
 # Install prompt
 
-Send this one line to anyone with a Mac (Apple chip, M1 or newer). They paste it into
-Claude Code (the Code tab in the Claude desktop app) or Codex. No GitHub account needed.
+Send the line for their computer. They paste it into Claude Code (the Code tab in the Claude desktop app) or Codex.
+No GitHub account needed. A normal Claude chat cannot install it.
+
+## Windows
+
+---
+
+Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video on this Windows computer: if git is missing run `winget install --id Git.Git -e`, clone it to Developer\edit-my-video in my home folder, run `powershell -ExecutionPolicy Bypass -File "$HOME\Developer\edit-my-video\install.ps1"` in PowerShell, then tell me when it is ready.
+
+---
+
+## Mac (Apple chip or Intel)
 
 ---
 
@@ -9,8 +19,9 @@ Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video: i
 
 ---
 
-That is all. `install.sh` downloads and installs everything it needs (ffmpeg, Node, the speech model, the video
-renderer, sound effects) and links the skill into Claude Code and Codex. There are no questions to answer.
+That is all. The installer downloads and installs everything it needs (ffmpeg, Node, the speech model, the video
+renderer, sound effects) and links the skill into Claude Code and Codex. There are no questions to answer; Windows may
+ask for permission while installing tools.
 
 ## Using it
 

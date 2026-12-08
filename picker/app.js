@@ -833,7 +833,7 @@
     var running = job && job.state === "running";
     var done = S.delivered && S.files.final && !local.again && !running;
     var folders = (S.folders || []).slice();
-    if (local.dest && !folders.some(function (x) { return x.path === local.dest; })) folders.push({ label: local.dest.split("/").pop() || local.dest, path: local.dest });
+    if (local.dest && !folders.some(function (x) { return x.path === local.dest; })) folders.push({ label: local.dest.split(/[\\/]/).pop() || local.dest, path: local.dest });
     var dest = local.dest || (folders[0] && folders[0].path) || "";
     var fname = local.fname !== undefined ? local.fname : prettyName();
     var summary = (feat().panels ? "Talking head + graphics · " : (EMVCaptions.STYLES[k] ? EMVCaptions.STYLES[k].label : "No") + " captions · " + (EMVGraphics.THEMES[pick("theme")] || EMVGraphics.THEMES.editorial).label + " graphics · ") +
@@ -866,7 +866,7 @@
     };
     $("fname").oninput = function () { local.fname = this.value; };
     if (running) return watchExport();
-    setBar(job && job.state === "error" ? "Export failed. Details on the right." : "Takes a few minutes. You can keep using your Mac.", "Export", function () {
+    setBar(job && job.state === "error" ? "Export failed. Details on the right." : "Takes a few minutes. You can keep using your computer.", "Export", function () {
       if (!dest) { $("destpath").textContent = "Choose a folder first."; return; }
       local.again = false;
       api("/api/export", { dir: local.dest || dest, name: $("fname").value || prettyName() }).then(function (r) { if (r.error) { $("destpath").textContent = r.error; return; } return load().then(function () { go("export"); }); });

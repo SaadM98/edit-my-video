@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { choose, reveal } from "../scripts/platform.mjs";
 import os from "node:os";
 import { TOOL_DIR, findSfxDir, project, readJSON, sceneSetup, writeJSON } from "../scripts/lib.mjs";
 import { ensureLibrary, loadLibrary, setStatus } from "../scripts/library.mjs";
@@ -120,7 +121,7 @@ function state() {
     post: fs.existsSync(P.f("post.txt")) ? fs.readFileSync(P.f("post.txt"), "utf8") : "",
     delivered: readJSON(P.f("delivered.json"), null),
     qa: readJSON(P.f("qa.json"), null),
-    folders: ["Downloads", "Desktop", "Movies", "Documents"].map((n) => ({ label: n, path: path.join(os.homedir(), n) })).filter((f) => fs.existsSync(f.path)),
+    folders: ["Downloads", "Desktop", "Movies", "Videos", "Documents"].map((n) => ({ label: n, path: path.join(os.homedir(), n) })).filter((f) => fs.existsSync(f.path)),
     sfx: Object.fromEntries(Object.entries(manifest).map(([k, v]) => [k, v.file])),
     files: {
       cut: mt("cut.mp4"),
@@ -188,13 +189,7 @@ const server = http.createServer(async (req, res) => {
         } else if (body.volume != null && next.music) {
           next.music = { ...next.music, volume: Math.max(0.03, Math.min(1, Number(body.volume) || 0.3)) };
         } else {
-          const chosen = await new Promise((resolve) => {
-            const ch = spawn("osascript", ["-e", 'POSIX path of (choose file with prompt "Pick a song for your video" of type {"public.audio"})']);
-            let o = "";
-            ch.stdout.on("data", (d) => { o += d; });
-            ch.on("error", () => resolve(""));
-            ch.on("close", () => resolve(o.trim()));
-          });
+          const chosen = await choose("file");
           if (!chosen || !fs.existsSync(chosen)) return send(res, 200, { cancelled: true });
           const ext = (path.extname(chosen) || ".mp3").toLowerCase().replace(/[^.a-z0-9]/g, "");
           if (next.music && next.music.file) fs.rmSync(P.f(next.music.file), { force: true });
@@ -225,15 +220,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === "/api/cutout") { startJob("cutout", [["cutout.mjs"]]); return send(res, 200, { ok: true }); }
       if (p === "/api/folder") {
-        // The system "choose a folder" window (macOS), so the person picks where the video goes.
-        const out = await new Promise((resolve) => {
-          const ch = spawn("osascript", ["-e", 'POSIX path of (choose folder with prompt "Where should your video be saved?")']);
-          let o = "";
-          ch.stdout.on("data", (d) => { o += d; });
-          ch.on("error", () => resolve(""));
-          ch.on("close", () => resolve(o.trim()));
-        });
-        return send(res, 200, out ? { path: out.replace(/\/$/, "") } : { cancelled: true });
+        // The system "choose a folder" window, so the person picks where the video goes.
+        const out = await choose("folder");
+        return send(res, 200, out ? { path: out } : { cancelled: true });
       }
       if (p === "/api/export") {
         // Nothing leaves the project folder until this is called from the Export button, with a folder and a name.
@@ -245,7 +234,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === "/api/reveal") {
         const d = readJSON(P.f("delivered.json"), null);
-        if (d && fs.existsSync(d.path)) spawn("open", ["-R", d.path]);
+        if (d && fs.existsSync(d.path)) reveal(d.path);
         return send(res, 200, { ok: true });
       }
     }

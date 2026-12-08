@@ -4,14 +4,15 @@
 // Writes: audio16k.wav, words.json, transcript.md
 //
 // Speech-to-text: Parakeet (Apple Silicon, tight word timing) in 30 s chunks;
-// whisper.cpp as fallback. Both tend to hide "um", so we also look for
+// Whisper on Windows and Intel Macs (transcribe.py). Both tend to hide "um", so we also look for
 // stretches of voice that no word explains and flag them as likely fillers.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  envelope, fmtTime, has, isFiller, percentile, project, run, writeJSON,
+  TOOL_DIR, envelope, fmtTime, has, isFiller, percentile, project, run, writeJSON,
 } from "./lib.mjs";
+import { venvPython } from "./platform.mjs";
 
 const P = project(process.argv[2]);
 const wav = P.f("audio16k.wav");
@@ -87,6 +88,11 @@ function transcribeWords(wavFile) {
     }
     return out.filter((w) => w.text).map((w) => ({ ...w, start: +w.start.toFixed(3), end: +w.end.toFixed(3) }));
   }
+  const python = venvPython();
+  if (fs.existsSync(python)) { // Windows and Intel Macs
+    run(python, [path.join(TOOL_DIR, "scripts", "transcribe.py"), wavFile, P.f("asr.json")]);
+    return JSON.parse(fs.readFileSync(P.f("asr.json"), "utf8"));
+  }
   if (has("whisper-cli")) {
     const model = process.env.EMV_WHISPER_MODEL ||
       path.join(os.homedir(), ".cache/hyperframes/whisper/models/ggml-small.en.bin");
@@ -97,7 +103,7 @@ function transcribeWords(wavFile) {
       .map((s) => ({ text: s.text.trim(), start: s.offsets.from / 1000, end: s.offsets.to / 1000 }))
       .filter((w) => w.text);
   }
-  throw new Error("No speech-to-text found. Install Parakeet (Mac) or whisper.cpp — see README.");
+  throw new Error("No speech-to-text found. Run the installer again (install.sh on a Mac, install.ps1 on Windows).");
 }
 
 /** Compact view for Claude: one sentence per line, every word tagged with its id number. */

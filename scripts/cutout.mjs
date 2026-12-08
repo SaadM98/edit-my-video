@@ -33,7 +33,7 @@ if (!fresh()) {
       // The background-removal tool prints nothing while it works, so the page shows an estimated bar:
       // measured ~3.4 frames/s on Apple silicon plus ~12 s of start-up (a 30 s clip is about 4½ minutes).
       const secs = Number(run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src]).trim()) || 30;
-      writeJSON(P.f("cutout.progress.json"), { startedAt: Date.now(), estSeconds: Math.round((secs * 30) / 3.4 + 12) });
+      writeJSON(P.f("cutout.progress.json"), { startedAt: Date.now(), estSeconds: Math.round((secs * 30) / (process.arch === "arm64" && process.platform === "darwin" ? 3.4 : 1.2) + 12) });
       const { cmd, args, env, cwd } = hyperframesCmd(["remove-background", src, "-o", tmp, "--quality", "balanced"]);
       run(cmd, args, { env, cwd, stdio: ["ignore", "inherit", "inherit"] });
       if (fs.statSync(src).mtimeMs !== cutStamp) {

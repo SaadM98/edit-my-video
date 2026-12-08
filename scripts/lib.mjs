@@ -5,16 +5,19 @@ import { computeFraming, faceFraming, FRAMING_VERSION } from "./framing.mjs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { extendPath, isWin, shortenFfmpegArgs } from "./platform.mjs";
+export { has } from "./platform.mjs";
 
-// Agent sandboxes often start with a minimal PATH that hides Homebrew; look there ourselves.
-process.env.PATH = [...new Set(["/opt/homebrew/bin", "/usr/local/bin", ...(process.env.PATH || "").split(":")])].filter(Boolean).join(":");
+extendPath();
 
 export const TOOL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-export const EDITS_DIR = process.env.EMV_EDITS_DIR || path.join(os.homedir(), "Movies", "Video Edits");
+export const EDITS_DIR = process.env.EMV_EDITS_DIR || path.join(os.homedir(), isWin ? "Videos" : "Movies", "Video Edits");
 
 /** Run a command; throw with the tail of its output on failure. Returns stdout. */
 export function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 1 << 28, ...opts });
+  const short = isWin && cmd === "ffmpeg" ? shortenFfmpegArgs(args) : { args, cleanup: () => {} };
+  const r = spawnSync(cmd, short.args, { encoding: "utf8", maxBuffer: 1 << 28, ...opts });
+  short.cleanup();
   if (r.error) throw new Error(`${cmd} failed to start: ${r.error.message}`);
   if (r.status !== 0) {
     const tail = (r.stderr || r.stdout || "").trim().split("\n").slice(-15).join("\n");
@@ -22,9 +25,6 @@ export function run(cmd, args, opts = {}) {
   }
   return r.stdout;
 }
-
-export const has = (cmd) =>
-  spawnSync("sh", ["-c", `command -v "${cmd}"`], { encoding: "utf8" }).status === 0;
 
 export const readJSON = (f, fallback) =>
   fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : fallback;
@@ -99,6 +99,14 @@ export const isFiller = (t) => FILLER_RE.test(bare(t));
 /** HyperFrames needs Node 22+. Find one even if the shell's default is older. */
 export const HF_VERSION = "0.9.64";
 export function hyperframesEnv() {
+  if (isWin) {
+    // npx is a .cmd file there, which Node cannot start directly: run npm's own script with this Node.
+    const cli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js");
+    if (Number(process.versions.node.split(".")[0]) >= 22 && fs.existsSync(cli)) {
+      return { npx: process.execPath, pre: [cli], env: { ...process.env } };
+    }
+    throw new Error("HyperFrames needs Node.js 22 or newer. Run install.ps1 again.");
+  }
   const major = (v) => Number(String(v).replace(/^v/, "").split(".")[0]);
   const dirs = [path.dirname(process.execPath)];
   if (major(process.version) < 22) {
@@ -114,7 +122,7 @@ export function hyperframesEnv() {
     if (!fs.existsSync(node) || !fs.existsSync(path.join(d, "npx"))) continue;
     const v = spawnSync(node, ["-v"], { encoding: "utf8" }).stdout || "";
     if (major(v) >= 22) {
-      return { npx: path.join(d, "npx"), env: { ...process.env, PATH: `${d}:${process.env.PATH}` } };
+      return { npx: path.join(d, "npx"), pre: [], env: { ...process.env, PATH: `${d}:${process.env.PATH}` } };
     }
   }
   throw new Error("HyperFrames needs Node.js 22 or newer. Install it (brew install node) and retry.");
@@ -122,11 +130,11 @@ export function hyperframesEnv() {
 
 /** Arguments to run the pinned HyperFrames CLI through npx. */
 export function hyperframesCmd(args) {
-  const { npx, env } = hyperframesEnv();
+  const { npx, pre, env } = hyperframesEnv();
   // Run from a neutral folder: the CLI reads any .env in its working directory.
   const cwd = path.join(os.homedir(), ".cache", "edit-my-video");
   fs.mkdirSync(cwd, { recursive: true });
-  return { cmd: npx, args: ["-y", `hyperframes@${HF_VERSION}`, ...args], env, cwd };
+  return { cmd: npx, args: [...pre, "-y", `hyperframes@${HF_VERSION}`, ...args], env, cwd };
 }
 
 /** Saved once per person: name, title, brokerage, phone, website, accent. */
@@ -137,10 +145,9 @@ export function findSfxDir() {
   const home = os.homedir();
   const tail = path.join("media-use", "audio", "assets", "sfx");
   const fixed = [path.join(home, ".claude/skills", tail), path.join(home, ".agents/skills", tail)];
-  const npx = path.join(home, ".npm/_npx");
-  const cached = fs.existsSync(npx)
-    ? fs.readdirSync(npx).map((d) => path.join(npx, d, "node_modules/hyperframes/dist/skills", tail))
-    : [];
+  const caches = [path.join(home, ".npm", "_npx"), path.join(process.env.LOCALAPPDATA || home, "npm-cache", "_npx")];
+  const cached = caches.filter((c) => fs.existsSync(c))
+    .flatMap((c) => fs.readdirSync(c).map((d) => path.join(c, d, "node_modules/hyperframes/dist/skills", tail)));
   return [...fixed, ...cached].find((d) => fs.existsSync(path.join(d, "manifest.json"))) || null;
 }
 

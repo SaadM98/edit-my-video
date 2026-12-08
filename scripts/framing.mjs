@@ -4,10 +4,10 @@
 //   the whole person (top/left/right/bottom) and the HEAD (hl..hr from top to hb), which is what captions
 //   must never cover. null cx = nobody there (a speed-ramped walk-around). Smoothed so things glide.
 import { spawnSync } from "node:child_process";
+import { detectFaces } from "./platform.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const FPS = 8, W = 108, H = 192, MIN_HEAD = 0.025;
 /** Raised when the tracker improves, so a file written by an older one is measured again. */
@@ -30,23 +30,18 @@ export function headOf(rowMin, rowMax, rowCnt, y0, y1) {
 }
 
 /**
- * The detected FACE in each sample (Apple Vision, local): { l, r, b } as fractions of the frame, or null.
+ * The detected FACE in each sample (local face finder): { l, r, b } as fractions of the frame, or null.
  * The cut-out outline alone cannot find the chin on a close-up (it stops where the face widens past the hair),
- * so the face box decides how far down the head really goes. Returns [] when Vision is unavailable.
+ * so the face box decides how far down the head really goes. Returns [] when there is no face finder.
  */
 export function faceBoxes(video, count) {
-  const bin = path.join(os.homedir(), ".cache", "edit-my-video", "detect");
   if (!video || !fs.existsSync(video)) return [];
-  if (!fs.existsSync(bin)) { // first use on this computer
-    fs.mkdirSync(path.dirname(bin), { recursive: true });
-    spawnSync("swiftc", ["-O", fileURLToPath(new URL("./detect.swift", import.meta.url)), "-o", bin], { stdio: "ignore" });
-  }
-  if (!fs.existsSync(bin)) return [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emv-face-"));
   try {
     spawnSync("ffmpeg", ["-v", "error", "-y", "-i", video, "-vf", `fps=${FPS},scale=270:-2`, path.join(dir, "%04d.jpg")]);
     const names = fs.readdirSync(dir).filter((n) => n.endsWith(".jpg")).sort();
-    const out = spawnSync(bin, names.map((n) => path.join(dir, n)), { encoding: "utf8", maxBuffer: 1 << 26 }).stdout || "";
+    const out = detectFaces(names.map((n) => path.join(dir, n)));
+    if (out === null) return [];
     const byName = new Map();
     for (const line of out.split("\n")) {
       const name = line.split(/\s/)[0];

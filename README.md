@@ -7,15 +7,25 @@ effects. Claude Code or Codex prepares it; you pick the look and export on a loc
 
 Your video never leaves your computer. The only cost is your Claude subscription.
 
-## Install (Mac with Apple Silicon)
+## Install
 
-Paste this into Claude Code or Codex:
+Works on Windows 10/11 and on Macs (Apple chip or Intel). Paste the line for your computer into Claude Code (the **Code**
+tab in the Claude desktop app) or Codex. A normal Claude chat cannot install it.
+
+**Windows**
+
+> Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video on this Windows computer: if git is missing run `winget install --id Git.Git -e`, clone it to Developer\edit-my-video in my home folder, run `powershell -ExecutionPolicy Bypass -File "$HOME\Developer\edit-my-video\install.ps1"` in PowerShell, then tell me when it is ready.
+
+**Mac**
 
 > Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video: install git or Homebrew first if they are missing, clone it to ~/Developer/edit-my-video, run `bash ~/Developer/edit-my-video/install.sh`, then tell me when it is ready.
 
-`install.sh` does everything (ffmpeg, Node, speech-to-text, the video renderer, sound effects) and is safe to re-run.
-If `git` is missing run `xcode-select --install` first. Updates arrive automatically: the skill pulls the latest
+The installer does everything (ffmpeg, Node, speech-to-text, the video renderer, sound effects) and is safe to re-run.
+On a Mac without `git`, run `xcode-select --install` first. Updates arrive automatically: the skill pulls the latest
 version each time a video is edited.
+
+Without an Apple chip everything still runs on your own computer, but slower (cutting out the speaker is the slow part),
+and speech-to-text is Whisper instead of Parakeet, so check names on the page's Text step.
 
 ## Use
 
@@ -38,8 +48,8 @@ included in this repository.
 
 | Step | Script | What it does |
 |---|---|---|
-| 1 | `scripts/new.mjs` | project folder in `~/Movies/Video Edits/<name>` |
-| 2 | `scripts/transcribe.mjs` | words + exact timing (Parakeet, 30 s chunks), flags hidden ums from the audio level |
+| 1 | `scripts/new.mjs` | project folder in `Movies/Video Edits/<name>` (Windows: `Videos/Video Edits/<name>`) |
+| 2 | `scripts/transcribe.mjs` | words + exact timing (Parakeet on Apple chips, Whisper elsewhere), flags hidden ums from the audio level |
 | 3 | `scripts/plan.mjs` | cut list: pauses, ums, dead air, spoken "cut that" markers; retake hints; `--cut wA-wB` |
 | 4 | `scripts/render-cut.mjs` | tightened, colour-graded, loudness-normalised `cut.mp4` (frame-accurate joins, 30 ms fades) |
 | 5 | `scripts/cutout.mjs` | speaker cutout (`subject.webm`) + where the speaker and their head sit (`framing.json`; captions are kept off the face using it) |

@@ -8,9 +8,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { run, TOOL_DIR } from "./lib.mjs";
+import { EDITS_DIR, run, TOOL_DIR } from "./lib.mjs";
 
-export const LIBRARY_DIR = process.env.EMV_LIBRARY || path.join(os.homedir(), "Movies", "Video Edits", "_motion-library");
+export const LIBRARY_DIR = process.env.EMV_LIBRARY || path.join(EDITS_DIR, "_motion-library");
 const SITE = "https://prompt-motion.com";
 const MEDIA = "https://media.prompt-motion.com/";
 const STATUSES = ["favourite", "pick", "removed", "normal"];

@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { EDITS_DIR, probe, run, writeJSON } from "./lib.mjs";
+import { convertHeic } from "./platform.mjs";
 import { cameraFilter, personPresent, planCamera, trackPerson } from "./camera.mjs";
 
 const args = process.argv.slice(2);
@@ -69,8 +70,7 @@ if (photoFiles.length) fs.mkdirSync(path.join(root, "photos"), { recursive: true
 photoFiles.forEach((f, i) => {
   const out = path.join(root, "photos", `${i + 1}.jpg`);
   const heic = /\.hei[cf]$/i.test(f);
-  if (heic && fs.existsSync("/usr/bin/sips")) run("/usr/bin/sips", ["-s", "format", "jpeg", "-Z", "1600", f, "--out", out]);
-  else run("ffmpeg", ["-v", "error", "-y", "-i", f, "-vf", "scale='min(1600,iw)':-2", "-q:v", "3", out]);
+  if (!(heic && convertHeic(f, out))) run("ffmpeg", ["-v", "error", "-y", "-i", f, "-vf", "scale='min(1600,iw)':-2", "-q:v", "3", out]);
   photos.push({ src: `photos/${i + 1}.jpg`, from: path.basename(f) });
 });
 // What kind of video is this? talking-head = the agent on camera (maybe with photos); tour = house clips only (speed-ramp);

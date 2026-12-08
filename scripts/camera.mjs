@@ -4,8 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import os from "node:os";
-import { TOOL_DIR, hyperframesCmd } from "./lib.mjs";
+import { hyperframesCmd } from "./lib.mjs";
+import { detectFaces } from "./platform.mjs";
 
 const TRACK_FPS = 6;     // person measurements per second
 const GRID = 15;         // camera path samples per second
@@ -17,17 +17,11 @@ const ZOOM_CAP = 2.6;
 
 /**
  * Is there a person in this clip at all? Home-tour footage often has nobody on camera, and the
- * background-removal model would happily "follow" a tree. Apple's built-in Vision framework
- * (free, local, macOS) says whether it sees a person or a face in 8 frames across the clip.
+ * background-removal model would happily "follow" a tree. The local face finder
+ * (Apple Vision on a Mac, OpenCV elsewhere) says whether it sees a person or a face in 8 frames across the clip.
  * Returns true / false, or null when Vision is not available (then the mask alone decides).
  */
 export function personPresent(file, info, workDir, tag) {
-  const bin = path.join(os.homedir(), ".cache", "edit-my-video", "detect");
-  if (!fs.existsSync(bin)) {
-    fs.mkdirSync(path.dirname(bin), { recursive: true });
-    spawnSync("swiftc", ["-O", path.join(TOOL_DIR, "scripts", "detect.swift"), "-o", bin], { stdio: "ignore" });
-  }
-  if (!fs.existsSync(bin)) return null;
   const frames = [];
   for (let k = 0; k < 8; k++) {
     const png = path.join(workDir, `${tag}-v${k}.png`);
@@ -35,7 +29,8 @@ export function personPresent(file, info, workDir, tag) {
     if (fs.existsSync(png)) frames.push(png);
   }
   if (!frames.length) return null;
-  const out = spawnSync(bin, frames, { encoding: "utf8" }).stdout || "";
+  const out = detectFaces(frames);
+  if (out === null) return null;
   const hits = out.split("\n").filter((l) => /H\[|F\[/.test(l)).length;
   return hits >= Math.max(1, Math.ceil(frames.length * 0.25));
 }

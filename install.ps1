@@ -1,0 +1,101 @@
+# edit-my-video installer for Windows 10/11. Safe to re-run. Mac: install.sh
+#   powershell -ExecutionPolicy Bypass -File "$HOME\Developer\edit-my-video\install.ps1"
+# Keep this file plain ASCII: Windows PowerShell 5 misreads anything else.
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+$T = $PSScriptRoot
+$Cache = Join-Path $HOME ".cache\edit-my-video"
+$Venv = Join-Path $HOME ".venvs\edit-my-video"
+$Python = Join-Path $Venv "Scripts\python.exe"
+
+function Step($text) { Write-Host "`n$text" -ForegroundColor White }
+function Ok($text) { Write-Host "  OK  $text" -ForegroundColor Green }
+function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (code $LASTEXITCODE). Run the installer again." } }
+function Update-SessionPath {
+  # Tools installed a moment ago are on the saved PATH but not yet in this window's.
+  $saved = @([Environment]::GetEnvironmentVariable("Path", "Machine"), [Environment]::GetEnvironmentVariable("Path", "User"))
+  $env:Path = (@($env:Path) + $saved | Where-Object { $_ }) -join ";"
+}
+function Install-Tool($command, $id) {
+  if (Get-Command $command -ErrorAction SilentlyContinue) { Ok $command; return }
+  if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    throw "Windows 'winget' is missing. Install 'App Installer' from the Microsoft Store, then run this again."
+  }
+  Write-Host "  installing $id (Windows may ask for permission)..."
+  winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements
+  Update-SessionPath
+  if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
+    throw "$id was installed but '$command' is not found yet. Close this window, open a new one and run the installer again."
+  }
+  Ok $command
+}
+
+Step "1/6 Checking this computer"
+Update-SessionPath
+$free = [math]::Floor((Get-PSDrive ($HOME.Substring(0, 1))).Free / 1GB)
+if ($free -lt 8) { Write-Host "  !  Only $free GB free. Rendering videos needs about 3-5 GB; clear space first." }
+Ok "Windows, $free GB free"
+
+Step "2/6 Tools (Git, Node, ffmpeg, uv)"
+Install-Tool "git" "Git.Git"
+Install-Tool "node" "OpenJS.NodeJS.LTS"
+if ([int](((node -v) -replace "^v", "").Split(".")[0]) -lt 22) {
+  winget upgrade --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
+  Update-SessionPath
+}
+Install-Tool "ffmpeg" "Gyan.FFmpeg"
+Install-Tool "uv" "astral-sh.uv"
+
+Step "3/6 Speech-to-text and face detection (they run on this computer)"
+New-Item -ItemType Directory -Force $Cache | Out-Null
+if (-not (Test-Path $Python)) { uv venv --python 3.12 $Venv -q; Check "Creating the Python folder" }
+uv pip install -q --python $Python faster-whisper opencv-python-headless pillow-heif
+Check "Installing speech-to-text"
+& $Python (Join-Path $T "scripts\transcribe.py") --download
+Check "Downloading the speech model"
+# The face finder model from OpenCV's own collection (MIT licence, 230 KB), checked against its published fingerprint.
+$Model = Join-Path $Cache "face_detection_yunet_2023mar.onnx"
+$Hash = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+if (-not (Test-Path $Model) -or (Get-FileHash $Model -Algorithm SHA256).Hash -ne $Hash) {
+  Invoke-WebRequest -UseBasicParsing -OutFile $Model "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+  if ((Get-FileHash $Model -Algorithm SHA256).Hash -ne $Hash) { Remove-Item $Model; throw "The face model did not download correctly. Run the installer again." }
+}
+Ok "Speech-to-text and face detection installed"
+
+Step "4/6 Video renderer (HyperFrames) and sound effects"
+Push-Location $Cache
+try {
+  cmd /c "npx -y hyperframes@0.9.64 --version >NUL"
+  Check "Installing the video renderer"
+  cmd /c "npx -y hyperframes@0.9.64 browser ensure"
+  Check "Installing the renderer's browser"
+  Ok "HyperFrames renderer ready"
+  $sfx = "skills\media-use\audio\assets\sfx"
+  if (-not (Test-Path (Join-Path $HOME ".claude\$sfx")) -and -not (Test-Path (Join-Path $HOME ".agents\$sfx"))) {
+    cmd /c "npx -y skills add heygen-com/hyperframes --skill media-use -y >NUL 2>&1"
+    if ($LASTEXITCODE -eq 0) { Ok "Sound effects installed" }
+    else { Write-Host "  !  Sound effects not installed (videos still work, just without whooshes/pops)." }
+  } else { Ok "Sound effects found" }
+} finally { Pop-Location }
+
+Step "5/6 Registering the skill with Claude Code and Codex"
+foreach ($dir in ".claude\skills", ".codex\skills") {
+  $parent = Join-Path $HOME $dir
+  New-Item -ItemType Directory -Force $parent | Out-Null
+  $link = Join-Path $parent "edit-my-video"
+  $old = Get-Item $link -Force -ErrorAction SilentlyContinue
+  if ($old -and $old.LinkType) { $old.Delete() }
+  elseif ($old) { Write-Host "  !  $link already exists as a real folder; leaving it as it is."; continue }
+  # A junction needs no administrator rights.
+  New-Item -ItemType Junction -Path $link -Target $T | Out-Null
+}
+New-Item -ItemType Directory -Force (Join-Path $HOME ".config\edit-my-video"), (Join-Path $HOME "Videos\Video Edits") | Out-Null
+Ok "Skill linked for Claude Code and Codex"
+
+Step "6/6 Quick self-test"
+node (Join-Path $T "scripts\selftest.mjs")
+Check "The self-test"
+
+Write-Host "`nDone. Open Claude Code and say: `"edit my video`" with your clip."
+Write-Host "A page opens: pick the kind of video, go through the steps, choose where to save, press Export."
+Write-Host "Updates: the skill pulls the latest version automatically each time you edit."

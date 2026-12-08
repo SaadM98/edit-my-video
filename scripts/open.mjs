@@ -4,7 +4,8 @@
 //   node open.mjs <project> [--no-open]      → prints the address
 import fs from "node:fs";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { openUrl } from "./platform.mjs";
 import { TOOL_DIR, project, readJSON } from "./lib.mjs";
 
 const P = project(process.argv[2]);
@@ -21,7 +22,7 @@ for (let p = 4777; p < 4800 && port == null; p++) {
   if (who === P.meta.name) { port = p; break; }       // already running for this project
   if (who === null) {                                   // free: start it here, detached
     const log = fs.openSync(path.join(P.root, "page.log"), "a");
-    const child = spawn(process.execPath, [path.join(TOOL_DIR, "picker", "server.mjs"), P.root, String(p)], { detached: true, stdio: ["ignore", log, log], cwd: TOOL_DIR });
+    const child = spawn(process.execPath, [path.join(TOOL_DIR, "picker", "server.mjs"), P.root, String(p)], { detached: true, windowsHide: true, stdio: ["ignore", log, log], cwd: TOOL_DIR });
     child.unref();
     for (let i = 0; i < 30 && (await asks(p)) !== P.meta.name; i++) await new Promise((r) => setTimeout(r, 200));
     port = p;
@@ -32,5 +33,5 @@ const url = `http://localhost:${port}`;
 const scenes = readJSON(P.f("moments.json"), { moments: [] }).moments.filter((m) => m.type === "panel");
 const looks = new Set(scenes.map((m) => m.from)).size;
 if (looks < Math.min(scenes.length, 6)) console.warn(`WARNING: ${scenes.length} graphics use only ${looks} library look(s). Give each its own (GUIDE.md 5a).`);
-if (!quiet && process.platform === "darwin") spawnSync("open", [url]);
+if (!quiet) openUrl(url);
 console.log(url);

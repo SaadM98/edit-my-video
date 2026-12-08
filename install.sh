@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# edit-my-video installer for macOS (Apple Silicon). Safe to re-run.
+# edit-my-video installer for macOS (Apple chip or Intel). Safe to re-run. Windows: install.ps1
 #   bash ~/Developer/edit-my-video/install.sh
 set -euo pipefail
 T="$(cd "$(dirname "$0")" && pwd)"
@@ -7,11 +7,12 @@ ok() { printf "  \033[32m✓\033[0m %s\n" "$1"; }
 step() { printf "\n\033[1m%s\033[0m\n" "$1"; }
 
 step "1/6 Checking this Mac"
-[ "$(uname)" = "Darwin" ] || { echo "This installer is for macOS."; exit 1; }
-[ "$(uname -m)" = "arm64" ] || { echo "Needs a Mac with an Apple chip (M1 or newer)."; exit 1; }
+[ "$(uname)" = "Darwin" ] || { echo "This installer is for macOS. On Windows run install.ps1."; exit 1; }
+# hw.optional.arm64 stays 1 even in a shell running under Rosetta.
+APPLE=0; [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ] && APPLE=1
 FREE_GB=$(df -g "$HOME" | awk 'NR==2{print $4}')
 [ "$FREE_GB" -ge 8 ] || echo "  ! Only ${FREE_GB} GB free. Rendering videos needs about 3–5 GB free; clear space first."
-ok "macOS on Apple silicon, ${FREE_GB} GB free"
+ok "macOS on $([ $APPLE = 1 ] && echo "Apple silicon" || echo Intel), ${FREE_GB} GB free"
 
 step "2/6 Homebrew tools (ffmpeg, Node, uv)"
 # Some shells (agent sandboxes) do not have Homebrew on PATH even when it is installed.
@@ -25,12 +26,21 @@ for p in ffmpeg node uv; do
   if brew list --versions "$p" >/dev/null 2>&1; then ok "$p"; else brew install "$p"; fi
 done
 
-step "3/6 Speech-to-text (Parakeet, runs on this Mac)"
-if [ -x "$HOME/.venvs/parakeet/bin/parakeet-mlx" ]; then ok "Parakeet already installed"
+step "3/6 Speech-to-text (runs on this Mac)"
+if [ $APPLE = 1 ]; then
+  if [ -x "$HOME/.venvs/parakeet/bin/parakeet-mlx" ]; then ok "Parakeet already installed"
+  else
+    uv venv "$HOME/.venvs/parakeet" -q
+    VIRTUAL_ENV="$HOME/.venvs/parakeet" uv pip install -q parakeet-mlx
+    ok "Parakeet installed"
+  fi
 else
-  uv venv "$HOME/.venvs/parakeet" -q
-  VIRTUAL_ENV="$HOME/.venvs/parakeet" uv pip install -q parakeet-mlx
-  ok "Parakeet installed"
+  VENV="$HOME/.venvs/edit-my-video"
+  [ -x "$VENV/bin/python" ] || uv venv --python 3.11 "$VENV" -q
+  # Ready-built packages only: newer releases that dropped Intel Macs are skipped instead of compiled.
+  uv pip install -q --python "$VENV/bin/python" --only-binary :all: faster-whisper
+  "$VENV/bin/python" "$T/scripts/transcribe.py" --download
+  ok "Whisper installed"
 fi
 
 step "4/6 Video renderer (HyperFrames) and sound effects"
@@ -50,11 +60,7 @@ mkdir -p "$HOME/.config/edit-my-video" "$HOME/Movies/Video Edits"
 ok "Skill linked for Claude Code (~/.claude/skills) and Codex (~/.codex/skills)"
 
 step "6/6 Quick self-test"
-PATH="/opt/homebrew/bin:$PATH" node -e "import('$T/scripts/lib.mjs').then(m=>{m.hyperframesEnv();console.log('  ✓ tool loads, Node 22+ found')})"
-for f in afftdn loudnorm alimiter sidechaincompress; do
-  ffmpeg -hide_banner -filters 2>/dev/null | grep -q " $f " || { echo "  ! ffmpeg is missing the '$f' audio filter. Run: brew reinstall ffmpeg"; exit 1; }
-done
-ok "ffmpeg audio filters available (voice clean-up, loudness, music ducking)"
+PATH="/opt/homebrew/bin:$PATH" node "$T/scripts/selftest.mjs"
 
 printf "\n\033[1mDone.\033[0m Open Claude Code or Codex and say: \"edit my video\" with your clip.\n"
 printf "A page opens: pick the kind of video, go through the steps, choose where to save, press Export.\n"
