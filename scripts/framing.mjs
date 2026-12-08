@@ -29,8 +29,50 @@ export function headOf(rowMin, rowMax, rowCnt, y0, y1) {
   return r < 0 ? null : { hl: l / W, hr: (r + 1) / W, hb: yb / H };
 }
 
+// A second face counts as part of a group when it is at least this share of the largest one's height (smaller is
+// somebody far behind, or a picture) and stays about a second (shorter is a passer-by or a false detection).
+const GROUP_SIZE = 0.55, GROUP_WINDOW = FPS;
+
+const samePlace = (a, b) => Math.abs(a.l + a.r - b.l - b.r) / 2 < Math.max(a.r - a.l, b.r - b.l)
+  && Math.abs(a.tp + a.b - b.tp - b.b) / 2 < Math.max(a.b - a.tp, b.b - b.tp);
+const around = (list, i) => list.slice(Math.max(0, i - GROUP_WINDOW), i + GROUP_WINDOW + 1);
+const area = (f) => (f.r - f.l) * (f.b - f.tp);
+
 /**
- * The detected FACE in each sample (local face finder): { l, r, b } as fractions of the frame, or null.
+ * One box per sample from every face found in it: the largest face for somebody on their own, or one box around
+ * everyone ({ group: true, top: the highest hair }) when two or more people are really there. null = no face.
+ * @param frames [[{ l, r, tp, b }]] faces per sample, as fractions of the frame from the top left
+ */
+export function groupFaces(frames) {
+  const sized = frames.map((faces) => {
+    const tallest = Math.max(0, ...faces.map((f) => f.b - f.tp));
+    return faces.filter((f) => f.b - f.tp >= GROUP_SIZE * tallest);
+  });
+  const steady = sized.map((faces, i) => {
+    const near = around(sized, i);
+    return faces.filter((f) => near.filter((g) => g.some((o) => samePlace(f, o))).length >= Math.min(GROUP_WINDOW, near.length / 2));
+  });
+  const solo = frames.map((faces) => faces.reduce((best, f) => (!best || area(f) > area(best) ? f : best), null));
+  return solo.map((one, i) => {
+    const near = around(steady, i);
+    if (near.some((faces) => faces.length > 1)) {
+      const all = near.flat();
+      return {
+        group: true,
+        l: Math.min(...all.map((f) => f.l)), r: Math.max(...all.map((f) => f.r)),
+        tp: Math.min(...all.map((f) => f.tp)), b: Math.max(...all.map((f) => f.b)),
+        top: Math.max(0, Math.min(...all.map((f) => f.tp - 0.35 * (f.b - f.tp)))),
+      };
+    }
+    if (one) return one;
+    // A missed frame borrows the nearest detection (within about a second); a face does not vanish for one frame.
+    for (let d = 1; d <= FPS; d++) { const g = solo[i - d] || solo[i + d]; if (g) return g; }
+    return null;
+  });
+}
+
+/**
+ * The detected FACE box in each sample (local face finder, see groupFaces), or null.
  * The cut-out outline alone cannot find the chin on a close-up (it stops where the face widens past the hair),
  * so the face box decides how far down the head really goes. Returns [] when there is no face finder.
  */
@@ -44,21 +86,13 @@ export function faceBoxes(video, count) {
     if (out === null) return [];
     const byName = new Map();
     for (const line of out.split("\n")) {
-      const name = line.split(/\s/)[0];
-      let best = null;
-      for (const m of line.matchAll(/F\[([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\]/g)) {
+      const found = [...line.matchAll(/F\[([-\d.]+),([-\d.]+),([-\d.]+),([-\d.]+)\]/g)].map((m) => {
         const [x, y, w, h] = [+m[1], +m[2], +m[3], +m[4]];
-        if (!best || w * h > best.area) best = { l: x, r: x + w, tp: 1 - y - h, b: 1 - y, area: w * h }; // Vision's y runs from the bottom
-      }
-      if (name) byName.set(name, best);
+        return { l: x, r: x + w, tp: 1 - y - h, b: 1 - y }; // Vision's y runs from the bottom
+      });
+      byName.set(line.split(/\s/)[0], found);
     }
-    const faces = names.slice(0, count).map((n) => byName.get(n) || null);
-    // A missed frame borrows the nearest detection (within about a second); a face does not vanish for one frame.
-    return faces.map((f, i) => {
-      if (f) return f;
-      for (let d = 1; d <= FPS; d++) { const g = faces[i - d] || faces[i + d]; if (g) return g; }
-      return null;
-    });
+    return groupFaces(names.slice(0, count).map((n) => byName.get(n) || []));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -86,16 +120,18 @@ export function computeFraming(file, ramps = []) {
     // No person in a sped-up walk-around, and a "person" as wide as the frame is the scenery, not them.
     const inRamp = ramps.some((q) => t >= q.start - 0.1 && t <= q.end + 0.1);
     const ok = !inRamp && y0 >= 0 && x0 >= 0 && y1 - y0 >= 3;
-    if (!ok) { raw.push({ t, cx: null }); continue; }
+    const face = faces[f];
+    // A group is still there when the cut-out misses it, or takes people across the whole frame for scenery.
+    const nobody = () => raw.push(face?.group && !inRamp ? { ...trackFromFaces([face])[0], t } : { t, cx: null });
+    if (!ok) { nobody(); continue; }
     const head = headOf(rowMin, rowMax, rowCnt, y0, y1) || { hl: x0 / W, hr: (x1 + 1) / W, hb: Math.min((y1 + 1) / H, (y0 + 0.26 * (y1 - y0)) / H) };
     // A body as wide as the frame is only scenery if its top is wide too. A close-up speaker's shoulders touch both
     // edges, but the head on top of them is narrow.
-    if (isScenery((x1 - x0 + 1) / W, head)) { raw.push({ t, cx: null }); continue; }
-    const face = faces[f];
+    if (!face?.group && isScenery((x1 - x0 + 1) / W, head)) { nobody(); continue; }
     if (face) { head.hb = Math.max(head.hb, face.b + 0.015); head.hl = Math.min(head.hl, face.l - 0.02); head.hr = Math.max(head.hr, face.r + 0.02); }
     // A "head" under 2.5% of the frame height is a tree or a corner of the house the cut-out picked up, not a person.
     if (head.hb - y0 / H < MIN_HEAD) { raw.push({ t, cx: null }); continue; }
-    raw.push({ t, cx: (x0 + x1 + 1) / 2 / W, top: y0 / H, left: x0 / W, right: (x1 + 1) / W, bottom: (y1 + 1) / H, ...head });
+    raw.push({ t, cx: (x0 + x1 + 1) / 2 / W, top: face?.group ? Math.min(y0 / H, face.top) : y0 / H, left: x0 / W, right: (x1 + 1) / W, bottom: (y1 + 1) / H, ...head });
   }
   // A person does not appear for a single frame: a run of fewer than 3 detections is the cut-out picking up scenery.
   for (let i = 0; i < raw.length; ) {
@@ -127,7 +163,7 @@ export function trackFromFaces(faces) {
   return faces.map((f, i) => {
     const t = +(i / FPS).toFixed(3);
     if (!f) return { t, cx: null };
-    const top = r(f.tp - 0.35 * (f.b - f.tp));
+    const top = r(f.top ?? f.tp - 0.35 * (f.b - f.tp));
     return { t, cx: r((f.l + f.r) / 2), top, left: r(f.l), right: r(f.r), bottom: r(f.b), hl: r(f.l - 0.02), hr: r(f.r + 0.02), hb: r(f.b + 0.015) };
   });
 }

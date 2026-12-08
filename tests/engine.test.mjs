@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { groups } from "../scripts/takes.mjs";
-import { headOf, isScenery, trackFromFaces } from "../scripts/framing.mjs";
+import { groupFaces, headOf, isScenery, trackFromFaces } from "../scripts/framing.mjs";
 import { chosen, defaults, defaultState, parseHome } from "../scripts/library.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -203,4 +203,37 @@ test("scene markup: no breakout through a quoted style tag, no web loading throu
     assert.ok(!/@import|&#|url\(\s*["']?https/i.test(got), got);
   }
   assert.equal(clean('<div class="a" data-at="w1">A &amp; B</div><style>.a{color:red}</style>'), '<div class="a" data-at="w1">A &amp; B</div><style>.a{color:red}</style>');
+});
+
+const face = (l, tp, w = 0.14, h = 0.1) => ({ l, r: l + w, tp, b: tp + h });
+const clip = (n, ...faces) => Array.from({ length: n }, () => faces);
+
+test("group: one box covers every face, hair included", () => {
+  const [box] = groupFaces(clip(16, face(0.1, 0.35), face(0.43, 0.3, 0.16, 0.11), face(0.76, 0.4)));
+  assert.equal(box.group, true);
+  assert.ok(Math.abs(box.l - 0.1) < 1e-9 && Math.abs(box.r - 0.9) < 1e-9 && Math.abs(box.b - 0.5) < 1e-9, JSON.stringify(box));
+  assert.ok(box.top < 0.3, "room for hair above the tallest face");
+  const [p] = trackFromFaces([box]);
+  assert.ok(p.hl <= 0.1 && p.hr >= 0.9 && p.hb >= 0.5 && p.top === +box.top.toFixed(3));
+});
+
+test("group: someone turning away for a moment stays protected", () => {
+  const a = face(0.1, 0.35), b = face(0.7, 0.35);
+  const out = groupFaces([...clip(10, a, b), ...clip(4, a), ...clip(10, a, b)]);
+  assert.ok(out.every((box) => box.group && box.r >= 0.84));
+});
+
+test("solo: a small face behind or a passer-by changes nothing", () => {
+  const me = face(0.4, 0.3, 0.2, 0.14);
+  const poster = face(0.05, 0.1, 0.05, 0.04);
+  const walker = face(0.75, 0.3, 0.19, 0.13);
+  const out = groupFaces([...clip(12, me, poster), ...clip(3, me, walker), ...clip(12, me, poster)]);
+  for (const box of out) assert.deepEqual([box.l, box.r, box.tp, box.b, box.group], [me.l, me.r, me.tp, me.b, undefined]);
+});
+
+test("solo: a missed frame borrows the nearest face, a long gap stays empty", () => {
+  const me = face(0.4, 0.3);
+  const out = groupFaces([[me], [], ...clip(20)]);
+  assert.equal(out[1].l, me.l);
+  assert.equal(out[21], null);
 });

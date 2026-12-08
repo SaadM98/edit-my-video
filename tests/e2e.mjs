@@ -54,7 +54,7 @@ assert.match(out, /FORMAT talking-head/, "the face was not found");
 const P = path.join(process.env.EMV_EDITS_DIR, "e2e");
 assert.equal(read(path.join(P, "project.json")).clips[0].track, true, "the camera did not follow the speaker");
 
-if (isWin) process.env.HF_HOME = path.join(work, "model cache é"); // like an accented Windows user name
+if (isWin) process.env.EMV_MODEL_DIR = path.join(work, "model folder é"); // like an accented Windows user name
 node("transcribe.mjs", P);
 const words = read(path.join(P, "words.json")).words.filter((w) => !w.filler);
 const heard = words.map((w) => w.text.toLowerCase()).join(" ");

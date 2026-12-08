@@ -67,10 +67,23 @@ def transcribe(model, audio: np.ndarray, rate: int) -> list[dict]:
     return [{**w, "start": round(w["start"], 3), "end": round(w["end"], 3)} for w in words]
 
 
+MODEL_FILES = ["config.json", "vocab.txt", "decoder_joint-model.onnx", "encoder-model.onnx", "encoder-model.onnx.data"]
+
+
+def model_dir() -> str:
+    """Ordinary files in an ordinary folder: Windows' download cache uses links the engine refuses to follow."""
+    folder = os.environ.get("EMV_MODEL_DIR") or os.path.join(os.path.expanduser("~"), ".cache", "edit-my-video", "parakeet")
+    if not all(os.path.exists(os.path.join(folder, name)) for name in MODEL_FILES):
+        from huggingface_hub import snapshot_download
+
+        snapshot_download("istupakov/parakeet-tdt-0.6b-v3-onnx", local_dir=folder, allow_patterns=MODEL_FILES)
+    return folder
+
+
 def main() -> None:
     model = onnx_asr.load_model(
-        "nemo-parakeet-tdt-0.6b-v3",
-        quantization=os.environ.get("EMV_PARAKEET_QUANT") or None,  # full precision, like the Apple version
+        "nemo-parakeet-tdt-0.6b-v3",  # full precision, like the Apple version
+        model_dir(),
         providers=["CPUExecutionProvider"],
     ).with_timestamps()
     if sys.argv[1] == "--download":
