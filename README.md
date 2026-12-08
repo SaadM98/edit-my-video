@@ -25,7 +25,7 @@ On a Mac without `git`, run `xcode-select --install` first. Updates arrive autom
 version each time a video is edited.
 
 Without an Apple chip everything still runs on your own computer, but slower (cutting out the speaker is the slow part),
-and speech-to-text is Whisper instead of Parakeet, so check names on the page's Text step.
+using the same speech model as an Apple-chip Mac.
 
 ## Use
 
@@ -49,7 +49,7 @@ included in this repository.
 | Step | Script | What it does |
 |---|---|---|
 | 1 | `scripts/new.mjs` | project folder in `Movies/Video Edits/<name>` (Windows: `Videos/Video Edits/<name>`) |
-| 2 | `scripts/transcribe.mjs` | words + exact timing (Parakeet on Apple chips, Whisper elsewhere), flags hidden ums from the audio level |
+| 2 | `scripts/transcribe.mjs` | words + exact timing (Parakeet on every computer), flags hidden ums from the audio level |
 | 3 | `scripts/plan.mjs` | cut list: pauses, ums, dead air, spoken "cut that" markers; retake hints; `--cut wA-wB` |
 | 4 | `scripts/render-cut.mjs` | tightened, colour-graded, loudness-normalised `cut.mp4` (frame-accurate joins, 30 ms fades) |
 | 5 | `scripts/cutout.mjs` | speaker cutout (`subject.webm`) + where the speaker and their head sit (`framing.json`; captions are kept off the face using it) |

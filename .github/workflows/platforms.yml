@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15-intel]
+        os: [windows-latest, windows-11-arm, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -27,7 +27,32 @@ jobs:
       - name: Unit tests
         shell: bash
         run: node --test tests/*.test.mjs
-      - name: Make a video
+      - name: Same words as an Apple-chip Mac
+        if: success() || failure()
+        shell: bash
+        run: node tests/speech-parity.mjs
+      - name: Same picture as an Apple-chip Mac
+        if: success() || failure()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/frames"
+          EMV_FRAMES="$RUNNER_TEMP/frames" node tests/render-parity.mjs
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: frames-${{ matrix.os }}
+          path: ${{ runner.temp }}/frames
+      - name: Face boxes, Apple Vision against OpenCV
+        if: (success() || failure()) && runner.os == 'macOS'
+        run: |
+          uv pip install -q --python "$HOME/.venvs/edit-my-video/bin/python" --only-binary :all: opencv-python-headless
+          Z=https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models
+          curl -fsSL -o "$HOME/.cache/edit-my-video/face_detection_yunet_2023mar.onnx" $Z/face_detection_yunet/face_detection_yunet_2023mar.onnx
+          curl -fsSL -o "$HOME/.cache/edit-my-video/object_detection_yolox_2022nov.onnx" $Z/object_detection_yolox/object_detection_yolox_2022nov.onnx
+          for f in lena.jpg messi5.jpg; do curl -fsSL -o "$RUNNER_TEMP/$f" https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/$f; done
+          node tests/face-parity.mjs "$RUNNER_TEMP/lena.jpg" "$RUNNER_TEMP/messi5.jpg"
+      - name: Make a video, start to finish
+        if: success() || failure()
         shell: bash
         run: |
           curl -fsSL -o "$RUNNER_TEMP/face.jpg" https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/lena.jpg

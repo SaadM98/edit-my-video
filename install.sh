@@ -38,9 +38,9 @@ else
   VENV="$HOME/.venvs/edit-my-video"
   [ -x "$VENV/bin/python" ] || uv venv --python 3.11 "$VENV" -q
   # Ready-built packages only: newer releases that dropped Intel Macs are skipped instead of compiled.
-  uv pip install -q --python "$VENV/bin/python" --only-binary :all: faster-whisper
+  uv pip install -q --python "$VENV/bin/python" --only-binary :all: "onnx-asr[cpu,hub]"
   "$VENV/bin/python" "$T/scripts/transcribe.py" --download
-  ok "Whisper installed"
+  ok "Parakeet installed"
 fi
 
 step "4/6 Video renderer (HyperFrames) and sound effects"

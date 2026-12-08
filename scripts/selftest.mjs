@@ -20,8 +20,8 @@ if (isWin && version < 7) fail("ffmpeg 7 or newer is needed. Uninstall the old f
 ok("ffmpeg ready");
 
 const parakeet = path.join(os.homedir(), ".venvs", "parakeet", "bin", "parakeet-mlx");
-const whisper = fs.existsSync(venvPython()) && spawnSync(venvPython(), ["-c", "import faster_whisper"]).status === 0;
-if (!fs.existsSync(parakeet) && !whisper) fail("Speech-to-text is not installed.");
+const onnx = fs.existsSync(venvPython()) && spawnSync(venvPython(), ["-c", "import onnx_asr"]).status === 0;
+if (!fs.existsSync(parakeet) && !onnx) fail("Speech-to-text is not installed.");
 ok("Speech-to-text ready");
 
 const blank = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "emv-self-")), "blank.png");

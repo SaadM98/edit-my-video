@@ -55,18 +55,20 @@ if (Get-Command winget -ErrorAction SilentlyContinue) {
 
 Step "3/6 Speech-to-text and face detection (they run on this computer)"
 New-Item -ItemType Directory -Force $Cache | Out-Null
-if (-not (Test-Path $Python)) { uv venv --python 3.12 $Venv -q; Check "Creating the Python folder" }
-uv pip install -q --python $Python faster-whisper opencv-python-headless pillow-heif
+if (-not (Test-Path $Python)) { uv venv --python cpython-3.12-windows-x86_64-none $Venv -q; Check "Creating the Python folder" }
+uv pip install -q --python $Python "onnx-asr[cpu,hub]" opencv-python-headless pillow-heif
 Check "Installing speech-to-text"
 & $Python (Join-Path $T "scripts\transcribe.py") --download
 Check "Downloading the speech model"
-# The face finder model from OpenCV's own collection (MIT licence, 230 KB), checked against its published fingerprint.
-$Model = Join-Path $Cache "face_detection_yunet_2023mar.onnx"
-$Hash = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
-if (-not (Test-Path $Model) -or (Get-FileHash $Model -Algorithm SHA256).Hash -ne $Hash) {
-  Invoke-WebRequest -UseBasicParsing -OutFile $Model "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
-  if ((Get-FileHash $Model -Algorithm SHA256).Hash -ne $Hash) { Remove-Item $Model; throw "The face model did not download correctly. Run the installer again." }
+# Face and body finders from OpenCV's own collection (MIT / Apache-2.0), checked against their published fingerprints.
+function Get-Model($folder, $name, $hash) {
+  $file = Join-Path $Cache $name
+  if ((Test-Path $file) -and (Get-FileHash $file -Algorithm SHA256).Hash -eq $hash) { return }
+  Invoke-WebRequest -UseBasicParsing -OutFile $file "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/$folder/$name"
+  if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $hash) { Remove-Item $file; throw "$name did not download correctly. Run the installer again." }
 }
+Get-Model "face_detection_yunet" "face_detection_yunet_2023mar.onnx" "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"
+Get-Model "object_detection_yolox" "object_detection_yolox_2022nov.onnx" "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
 Ok "Speech-to-text and face detection installed"
 
 Step "4/6 Video renderer (HyperFrames) and sound effects"

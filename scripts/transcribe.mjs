@@ -4,7 +4,7 @@
 // Writes: audio16k.wav, words.json, transcript.md
 //
 // Speech-to-text: Parakeet (Apple Silicon, tight word timing) in 30 s chunks;
-// Whisper on Windows and Intel Macs (transcribe.py). Both tend to hide "um", so we also look for
+// the same model through ONNX on Windows and Intel Macs (transcribe.py). Both tend to hide "um", so we also look for
 // stretches of voice that no word explains and flag them as likely fillers.
 import fs from "node:fs";
 import os from "node:os";
