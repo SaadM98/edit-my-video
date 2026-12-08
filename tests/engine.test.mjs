@@ -2,11 +2,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { groups } from "../scripts/takes.mjs";
 import { groupFaces, headOf, isScenery, trackFromFaces } from "../scripts/framing.mjs";
-import { chosen, defaults, defaultState, parseHome } from "../scripts/library.mjs";
+import { chosen, defaults, defaultState, offered, overview, parseHome } from "../scripts/library.mjs";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 function load(file) {
@@ -236,4 +238,43 @@ test("solo: a missed frame borrows the nearest face, a long gap stays empty", ()
   const out = groupFaces([[me], [], ...clip(20)]);
   assert.equal(out[1].l, me.l);
   assert.equal(out[21], null);
+});
+
+test("motion library: every starred look is offered, in a different order each time", () => {
+  const items = Array.from({ length: 100 }, (_, i) => ({ id: "x" + i }));
+  const state = Object.fromEntries(items.map((x) => [x.id, "favourite"]));
+  const seeded = (seed) => () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const first = offered({ items, state }, seeded(1)), second = offered({ items, state }, seeded(99));
+  assert.equal(new Set(first.map((x) => x.id)).size, 100);
+  assert.notDeepEqual(first, second);
+  assert.equal(items[0].id, "x0", "the library itself is not reordered");
+});
+
+test("motion library: with too few stars, they still come before the suggestions", () => {
+  const items = [{ id: "s1" }, { id: "p1" }, { id: "s2" }, { id: "p2" }];
+  const state = { s1: "favourite", s2: "favourite", p1: "pick", p2: "pick" };
+  assert.deepEqual(offered({ items, state }, () => 0).map((x) => x.id[0]), ["s", "s", "p", "p"]);
+});
+
+test("motion library: picture sheets hold every look, 25 to a sheet, even when a picture is missing", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emv lib é-"));
+  fs.mkdirSync(path.join(dir, "posters"));
+  const list = Array.from({ length: 27 }, (_, i) => ({ id: "x" + i }));
+  for (const [i, x] of list.entries()) {
+    if (i === 3) continue; // no picture, and no address to fetch one from
+    const made = spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=red:s=${i % 2 ? "320x180" : "180x320"}`, "-frames:v", "1", path.join(dir, "posters", x.id + ".webp")]);
+    assert.equal(made.status, 0, String(made.stderr));
+  }
+  const sheets = await overview(list, dir);
+  assert.equal(sheets.length, 2);
+  for (const sheet of sheets) assert.ok(fs.statSync(sheet).size > 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("motion library: an unreadable picture does not stop the list", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emv bad-"));
+  fs.mkdirSync(path.join(dir, "posters"));
+  fs.writeFileSync(path.join(dir, "posters", "x.webp"), "not a picture");
+  assert.deepEqual(await overview([{ id: "x" }], dir), [null]);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
