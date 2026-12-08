@@ -9,6 +9,7 @@ import { levelCues, voicePeak } from "./audio.mjs";
 import { finish } from "./finish.mjs";
 import { printQA, qa } from "./qa.mjs";
 import { TOOL_DIR, findSfxDir, hyperframesCmd, project, readJSON, run, sceneSetup, writeJSON } from "./lib.mjs";
+import { swap } from "./platform.mjs";
 
 const P = project(process.argv[2]);
 const argv = process.argv.slice(3);
@@ -179,7 +180,7 @@ try {
 }
 console.log(`rendered in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 if (flag("--end")) {
-  fs.renameSync(partial, outFile); // a quick test clip: no final audio pass
+  swap(partial, outFile); // a quick test clip: no final audio pass
   console.log(outFile);
 } else {
   // Music (if chosen) ducked under the voice, then loudness set to -14 LUFS; the picture is copied untouched.

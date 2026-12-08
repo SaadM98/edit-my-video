@@ -4,6 +4,7 @@
 //   node render-cut.mjs <project>
 import fs from "node:fs";
 import { MAX_SECONDS, probe, project, readJSON, rampSetpts, run, solveRamp, writeJSON } from "./lib.mjs";
+import { swap } from "./platform.mjs";
 
 const P = project(process.argv[2]);
 const T = readJSON(P.f("words.json"), null);
@@ -87,7 +88,7 @@ const partial = P.f("cut.partial.mp4");
 run("ffmpeg", ["-v", "error", "-y", "-i", P.meta.source, "-filter_complex", parts.join(";"),
   "-map", "[cv]", "-map", "[outa]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
   "-pix_fmt", "yuv420p", "-r", String(fps), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", partial]);
-fs.renameSync(partial, out);
+swap(partial, out);
 
 // Caption words on the new timeline; filler/cut words dropped.
 let offset = 0;

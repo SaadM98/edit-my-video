@@ -16,7 +16,7 @@ export const EDITS_DIR = process.env.EMV_EDITS_DIR || path.join(os.homedir(), is
 /** Run a command; throw with the tail of its output on failure. Returns stdout. */
 export function run(cmd, args, opts = {}) {
   const short = isWin && cmd === "ffmpeg" ? shortenFfmpegArgs(args) : { args, cleanup: () => {} };
-  const r = spawnSync(cmd, short.args, { encoding: "utf8", maxBuffer: 1 << 28, ...opts });
+  const r = spawnSync(cmd, short.args, { encoding: "utf8", maxBuffer: 1 << 28, windowsHide: true, ...opts });
   short.cleanup();
   if (r.error) throw new Error(`${cmd} failed to start: ${r.error.message}`);
   if (r.status !== 0) {

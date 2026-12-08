@@ -136,7 +136,7 @@ Then (always):
 
 ```bash
 node "$T"/scripts/render-cut.mjs "$P"              # ~15 s: cut.mp4 + words-cut.json
-node "$T"/scripts/cutout.mjs "$P"   (background)   # 2–4 min: speaker cutout + framing
+node "$T"/scripts/cutout.mjs "$P"   (background)   # 2–4 min on an Apple chip, far longer elsewhere (about 30 min for a 1 min clip): speaker cutout + framing
 ```
 
 ## 4. Proofread captions → `$P/picks.json`

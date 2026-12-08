@@ -14,7 +14,7 @@ tab in the Claude desktop app) or Codex. A normal Claude chat cannot install it.
 
 **Windows**
 
-> Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video on this Windows computer: if git is missing run `winget install --id Git.Git -e`, clone it to Developer\edit-my-video in my home folder, run `powershell -ExecutionPolicy Bypass -File "$HOME\Developer\edit-my-video\install.ps1"` in PowerShell, then tell me when it is ready.
+> Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video on this Windows computer: if git is missing run `winget install --id Git.Git -e --source winget`, clone it to Developer\edit-my-video in my home folder, run `powershell -ExecutionPolicy Bypass -File "$HOME\Developer\edit-my-video\install.ps1"` in PowerShell, then tell me when it is ready and to quit and reopen Claude.
 
 **Mac**
 

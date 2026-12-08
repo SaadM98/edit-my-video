@@ -5,6 +5,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { pipeline } from "node:stream";
 import { choose, reveal } from "../scripts/platform.mjs";
 import os from "node:os";
 import { TOOL_DIR, findSfxDir, project, readJSON, sceneSetup, writeJSON } from "../scripts/lib.mjs";
@@ -40,7 +41,7 @@ function startJob(name, steps) {
   (async () => {
     for (const [script, ...args] of steps) {
       const code = await new Promise((resolve) => {
-        const ch = spawn(process.execPath, [path.join(TOOL_DIR, "scripts", script), P.root, ...args], { cwd: TOOL_DIR });
+        const ch = spawn(process.execPath, [path.join(TOOL_DIR, "scripts", script), P.root, ...args], { cwd: TOOL_DIR, windowsHide: true });
         const add = (d) => { job.log = (job.log + d).slice(-4000); };
         ch.stdout.on("data", add);
         ch.stderr.on("data", add);
@@ -75,7 +76,7 @@ function serveFile(req, res, file) {
   const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || "");
   if (!m) {
     res.writeHead(200, { ...head, "content-length": size });
-    return fs.createReadStream(file).pipe(res);
+    return pipeline(fs.createReadStream(file), res, () => {}); // closes the file even if the browser gives up
   }
   let start = m[1] ? Number(m[1]) : size - Number(m[2]);
   let end = m[1] && m[2] ? Number(m[2]) : size - 1;
@@ -85,7 +86,7 @@ function serveFile(req, res, file) {
     return res.end();
   }
   res.writeHead(206, { ...head, "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 });
-  fs.createReadStream(file, { start, end }).pipe(res);
+  pipeline(fs.createReadStream(file, { start, end }), res, () => {});
 }
 
 /** Resolve `rel` under `base`, refusing anything that escapes it. */
@@ -121,7 +122,11 @@ function state() {
     post: fs.existsSync(P.f("post.txt")) ? fs.readFileSync(P.f("post.txt"), "utf8") : "",
     delivered: readJSON(P.f("delivered.json"), null),
     qa: readJSON(P.f("qa.json"), null),
-    folders: ["Downloads", "Desktop", "Movies", "Videos", "Documents"].map((n) => ({ label: n, path: path.join(os.homedir(), n) })).filter((f) => fs.existsSync(f.path)),
+    folders: ["Downloads", "Desktop", "Movies", "Videos", "Documents"].map((n) => {
+      // With OneDrive backup on Windows the real Desktop and Documents live inside OneDrive.
+      const synced = process.env.OneDrive && path.join(process.env.OneDrive, n);
+      return { label: n, path: synced && fs.existsSync(synced) ? synced : path.join(os.homedir(), n) };
+    }).filter((f) => fs.existsSync(f.path)),
     sfx: Object.fromEntries(Object.entries(manifest).map(([k, v]) => [k, v.file])),
     files: {
       cut: mt("cut.mp4"),

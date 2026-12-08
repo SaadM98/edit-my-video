@@ -28,6 +28,12 @@ export function extendPath() {
   process.env.PATH = [...new Set([...extra, ...current])].filter(Boolean).join(path.delimiter);
 }
 
+/** Put a finished file in place. Windows will not rename over a file the page still has open: remove it first. */
+export function swap(from, to) {
+  if (isWin) fs.rmSync(to, { force: true, maxRetries: 10, retryDelay: 200 });
+  fs.renameSync(from, to);
+}
+
 export const has = (cmd) => spawnSync(isWin ? "where" : "which", [cmd], { stdio: "ignore" }).status === 0;
 
 /** Windows limits a command line to 32k characters: hand long ffmpeg filters over in a file (ffmpeg 7+). */
@@ -58,7 +64,7 @@ function faceDetector() {
     detector = fs.existsSync(bin) ? { cmd: bin, args: [] } : null;
   } else {
     const py = venvPython();
-    const ready = fs.existsSync(py) && spawnSync(py, [here("./detect.py"), "--check"], { stdio: "ignore" }).status === 0;
+    const ready = fs.existsSync(py) && spawnSync(py, [here("./detect.py"), "--check"], { stdio: "ignore", windowsHide: true }).status === 0;
     detector = ready ? { cmd: py, args: [here("./detect.py")] } : null;
   }
   if (!detector) console.warn("WARNING: face detection is not available, so captions may cover the face. Run the installer again.");
@@ -71,7 +77,7 @@ export function detectFaces(images) {
   if (!d) return null;
   let out = "";
   for (let i = 0; i < images.length; i += 100) { // in batches: long videos have hundreds of frames
-    const r = spawnSync(d.cmd, [...d.args, ...images.slice(i, i + 100)], { encoding: "utf8", maxBuffer: 1 << 26 });
+    const r = spawnSync(d.cmd, [...d.args, ...images.slice(i, i + 100)], { encoding: "utf8", maxBuffer: 1 << 26, windowsHide: true });
     if (r.status !== 0) {
       console.warn(`WARNING: face detection failed: ${(r.stderr || r.error?.message || "").trim().split("\n").pop()}`);
       return null;
@@ -89,7 +95,7 @@ export function convertHeic(from, to) {
   return fs.existsSync(cmd) && spawnSync(cmd, args, { stdio: "ignore" }).status === 0;
 }
 
-const powershell = (script) => ["powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-Command",
+const powershell = (script) => ["powershell.exe", ["-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-Command",
   "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; " +
   "$top = New-Object System.Windows.Forms.Form -Property @{TopMost=$true}; " + script]];
 

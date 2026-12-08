@@ -38,7 +38,7 @@ export function faceBoxes(video, count) {
   if (!video || !fs.existsSync(video)) return [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emv-face-"));
   try {
-    spawnSync("ffmpeg", ["-v", "error", "-y", "-i", video, "-vf", `fps=${FPS},scale=270:-2`, path.join(dir, "%04d.jpg")]);
+    spawnSync("ffmpeg", ["-v", "error", "-y", "-i", video, "-vf", `fps=${FPS},scale=270:-2`, path.join(dir, "%04d.jpg")], { windowsHide: true });
     const names = fs.readdirSync(dir).filter((n) => n.endsWith(".jpg")).sort();
     const out = detectFaces(names.map((n) => path.join(dir, n)));
     if (out === null) return [];
@@ -69,7 +69,7 @@ export function isScenery(bodyWidth, head) { return bodyWidth >= 0.92 && head.hr
 /** @param file the cut-out video (alpha) @param ramps [{start,end}] spans where nobody is tracked */
 export function computeFraming(file, ramps = []) {
   const r = spawnSync("ffmpeg", ["-v", "error", "-c:v", "libvpx-vp9", "-i", file, "-vf", `fps=${FPS},alphaextract,scale=${W}:${H}`,
-    "-f", "rawvideo", "-pix_fmt", "gray", "-"], { maxBuffer: 1 << 28 });
+    "-f", "rawvideo", "-pix_fmt", "gray", "-"], { maxBuffer: 1 << 28, windowsHide: true });
   const buf = r.stdout || Buffer.alloc(0);
   const n = Math.floor(buf.length / (W * H));
   const raw = [];

@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { EDITS_DIR, probe, run, writeJSON } from "./lib.mjs";
-import { convertHeic } from "./platform.mjs";
+import { convertHeic, swap } from "./platform.mjs";
 import { cameraFilter, personPresent, planCamera, trackPerson } from "./camera.mjs";
 
 const args = process.argv.slice(2);
@@ -58,7 +58,7 @@ const src = path.join(root, "source.mp4");
 const partial = path.join(root, "source.partial.mp4");
 run("ffmpeg", ["-v", "error", "-y", ...inputs, "-filter_complex", parts.join(";"), "-map", "[v]", "-map", "[a]",
   "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", partial]);
-fs.renameSync(partial, src);
+swap(partial, src);
 fs.rmSync(tmp, { recursive: true, force: true });
 
 // Photos: kept from before when re-framing; otherwise copied into the project as photos/1.jpg, 2.jpg ... (HEIC converted), at most 1600 px wide.

@@ -16,7 +16,7 @@ const filters = run("ffmpeg", ["-hide_banner", "-filters"]);
 const missing = ["afftdn", "loudnorm", "alimiter", "sidechaincompress"].filter((f) => !filters.includes(` ${f} `));
 if (missing.length) fail(`ffmpeg is missing: ${missing.join(", ")}`);
 const version = Number((/ffmpeg version n?(\d+)/.exec(run("ffmpeg", ["-version"])) || [])[1]);
-if (isWin && version < 7) fail("ffmpeg 7 or newer is needed. Run: winget upgrade Gyan.FFmpeg");
+if (isWin && version < 7) fail("ffmpeg 7 or newer is needed. Uninstall the old ffmpeg, then run the installer again.");
 ok("ffmpeg ready");
 
 const parakeet = path.join(os.homedir(), ".venvs", "parakeet", "bin", "parakeet-mlx");

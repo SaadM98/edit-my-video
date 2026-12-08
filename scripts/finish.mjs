@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loudness } from "./audio.mjs";
 import { project, readJSON, run } from "./lib.mjs";
+import { swap } from "./platform.mjs";
 
 /** Music file the person picked, if any: picks.music = { file: "music.mp3", volume: 0.3 } (file inside the project folder). */
 export function musicOf(P) {
@@ -43,7 +44,7 @@ export function finish(P, input, output) {
     const partial = output.replace(/\.mp4$/, ".finish.tmp.mp4"); // never the same name as the input (compose passes final.partial.mp4)
     run("ffmpeg", ["-v", "error", "-y", "-i", input, "-i", mix, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-af", af,
       "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", partial]);
-    fs.renameSync(partial, output);
+    swap(partial, output);
   } finally {
     fs.rmSync(mix, { force: true });
   }

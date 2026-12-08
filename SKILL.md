@@ -21,4 +21,4 @@ The rules that never change (they are repeated in the guide):
   and presses Export. Never export or save a video for them, never choose the look for them, never ask them questions first.
 - This is a generic editor. Never ask about brands, logos, colours, or "details".
 - If a tool such as ffmpeg seems missing, it is probably just not on your shell's PATH: look in `/opt/homebrew/bin` and
-  `/usr/local/bin` (Windows: open a new shell, the installer adds it to PATH) before telling the person to install anything.
+  `/usr/local/bin` (Windows right after installing: ask them to quit Claude completely and reopen it) before telling the person to install anything.

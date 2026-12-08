@@ -23,7 +23,7 @@ function Install-Tool($command, $id) {
     throw "Windows 'winget' is missing. Install 'App Installer' from the Microsoft Store, then run this again."
   }
   Write-Host "  installing $id (Windows may ask for permission)..."
-  winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements
+  winget install --id $id -e --source winget --silent --accept-package-agreements --accept-source-agreements
   Update-SessionPath
   if (-not (Get-Command $command -ErrorAction SilentlyContinue)) {
     throw "$id was installed but '$command' is not found yet. Close this window, open a new one and run the installer again."
@@ -40,12 +40,18 @@ Ok "Windows, $free GB free"
 Step "2/6 Tools (Git, Node, ffmpeg, uv)"
 Install-Tool "git" "Git.Git"
 Install-Tool "node" "OpenJS.NodeJS.LTS"
-if ([int](((node -v) -replace "^v", "").Split(".")[0]) -lt 22) {
-  winget upgrade --id OpenJS.NodeJS.LTS -e --silent --accept-package-agreements --accept-source-agreements
+function Test-OldNode { [int](((node -v) -replace "^v", "").Split(".")[0]) -lt 22 }
+if (Test-OldNode) {
+  winget upgrade --id OpenJS.NodeJS.LTS -e --source winget --silent --accept-package-agreements --accept-source-agreements
   Update-SessionPath
 }
+if (Test-OldNode) { throw "An old Node.js is in the way: $((Get-Command node).Source). Uninstall it, then run this installer again." }
 Install-Tool "ffmpeg" "Gyan.FFmpeg"
 Install-Tool "uv" "astral-sh.uv"
+# Needed by the speech and face tools; does nothing when it is already there.
+if (Get-Command winget -ErrorAction SilentlyContinue) {
+  winget install --id Microsoft.VCRedist.2015+.x64 -e --source winget --silent --accept-package-agreements --accept-source-agreements | Out-Null
+}
 
 Step "3/6 Speech-to-text and face detection (they run on this computer)"
 New-Item -ItemType Directory -Force $Cache | Out-Null
@@ -97,6 +103,7 @@ Step "6/6 Quick self-test"
 node (Join-Path $T "scripts\selftest.mjs")
 Check "The self-test"
 
-Write-Host "`nDone. Open Claude Code and say: `"edit my video`" with your clip."
+Write-Host "`nDone. IMPORTANT: quit Claude completely (also from the icons near the clock) and open it again." -ForegroundColor Yellow
+Write-Host "Then say: `"edit my video`" with your clip."
 Write-Host "A page opens: pick the kind of video, go through the steps, choose where to save, press Export."
 Write-Host "Updates: the skill pulls the latest version automatically each time you edit."
