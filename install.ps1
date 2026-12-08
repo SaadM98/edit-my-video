@@ -14,7 +14,8 @@ function Check($what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (code $LA
 function Update-SessionPath {
   # Tools installed a moment ago are on the saved PATH but not yet in this window's.
   $saved = @([Environment]::GetEnvironmentVariable("Path", "Machine"), [Environment]::GetEnvironmentVariable("Path", "User"))
-  $env:Path = (@($env:Path) + $saved | Where-Object { $_ }) -join ";"
+  # No duplicates: cmd.exe silently ignores a PATH longer than 8191 characters.
+  $env:Path = ((@($env:Path) + $saved) -split ";" | Where-Object { $_ } | Select-Object -Unique) -join ";"
 }
 function Install-Tool($command, $id) {
   if (Get-Command $command -ErrorAction SilentlyContinue) { Ok $command; return }

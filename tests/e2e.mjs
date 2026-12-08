@@ -29,7 +29,7 @@ if (isWin) run("powershell.exe", ["-NoProfile", "-Command",
 else run("say", ["-o", speech, line]);
 const clip = path.join(work, "my clip.mp4");
 run("ffmpeg", ["-v", "error", "-y", "-loop", "1", "-i", process.argv[2], "-i", speech,
-  "-vf", "scale=900:-2,pad=1080:1920:(ow-iw)/2:420:color=0x335577,fps=30,format=yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", clip]);
+  "-vf", "split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=40[bg];[b]scale=420:-2[fg];[bg][fg]overlay=(W-w)/2:H-h,fps=30,format=yuv420p", "-c:v", "libx264", "-c:a", "aac", "-shortest", clip]);
 
 step("a very long ffmpeg filter (Windows command-line limit)");
 run("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=s=64x64:d=0.2", "-vf", Array(3000).fill("null").join(",") + ",format=yuv420p", "-f", "null", "-"]);
