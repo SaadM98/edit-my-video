@@ -17,9 +17,28 @@ def read_wav(path: str) -> tuple[np.ndarray, int]:
         return pcm.astype(np.float32) / 32768.0, f.getframerate()
 
 
-def words_of(result, offset: float) -> list[dict]:
+FRAME_S = 0.08  # one step of the model
+
+
+def record_durations(asr) -> list[int]:
+    """The model predicts how long every token lasts; onnx-asr 0.12 drops that, so note it as it decodes."""
+    durations: list[int] = []
+    decode = asr._decode
+
+    def wrapper(tokens, state, frame):
+        logits, step, new_state = decode(tokens, state, frame)
+        if logits.argmax() != asr._blank_idx:
+            durations.append(step)
+        return logits, step, new_state
+
+    asr._decode = wrapper
+    return durations
+
+
+def words_of(result, durations: list[int], offset: float) -> list[dict]:
     words: list[dict] = []
-    for token, start, end in zip(result.tokens or [], result.timestamps or [], result.end_timestamps or []):
+    for token, start, steps in zip(result.tokens or [], result.timestamps or [], durations, strict=True):
+        end = start + steps * FRAME_S
         piece = token.replace("▁", " ")
         if piece.startswith(" ") or not words:
             words.append({"text": piece.strip(), "start": offset + start, "end": offset + end})
@@ -30,11 +49,14 @@ def words_of(result, offset: float) -> list[dict]:
 
 
 def transcribe(model, audio: np.ndarray, rate: int) -> list[dict]:
+    durations = record_durations(model.asr)
     size, step = CHUNK_S * rate, (CHUNK_S - OVERLAP_S) * rate
     words: list[dict] = []
     for first in range(0, len(audio), step):
         offset = first / rate
-        chunk = words_of(model.recognize(audio[first:first + size], sample_rate=rate), offset)
+        durations.clear()
+        result = model.recognize(audio[first:first + size], sample_rate=rate)
+        chunk = words_of(result, durations, offset)
         # Where two slices overlap, take the earlier one up to the middle and the later one after it.
         middle = offset + OVERLAP_S / 2 if first else 0.0
         words = [w for w in words if (w["start"] + w["end"]) / 2 < middle] + [

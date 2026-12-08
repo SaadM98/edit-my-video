@@ -17,6 +17,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      # This ARM test image has no winget (real ARM laptops do): provide the two tools it would install.
+      - name: Tools (ARM test image only)
+        if: matrix.os == 'windows-11-arm'
+        shell: powershell
+        run: choco install ffmpeg uv -y --no-progress
       - name: Install (Windows)
         if: runner.os == 'Windows'
         shell: powershell

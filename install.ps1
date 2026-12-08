@@ -57,7 +57,7 @@ Step "3/6 Speech-to-text and face detection (they run on this computer)"
 New-Item -ItemType Directory -Force $Cache | Out-Null
 if (-not (Test-Path $Python)) { uv venv --python cpython-3.12-windows-x86_64-none $Venv -q; Check "Creating the Python folder" }
 # onnxruntime-directml also lets the cut-out use the graphics chip.
-uv pip install -q --python $Python "onnx-asr[hub]" onnxruntime-directml opencv-python-headless pillow-heif
+uv pip install -q --python $Python "onnx-asr[hub]==0.12.0" onnxruntime-directml opencv-python-headless pillow-heif
 Check "Installing speech-to-text"
 & $Python (Join-Path $T "scripts\transcribe.py") --download
 Check "Downloading the speech model"

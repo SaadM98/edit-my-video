@@ -38,7 +38,7 @@ else
   VENV="$HOME/.venvs/edit-my-video"
   [ -x "$VENV/bin/python" ] || uv venv --python 3.11 "$VENV" -q
   # Ready-built packages only: newer releases that dropped Intel Macs are skipped instead of compiled.
-  uv pip install -q --python "$VENV/bin/python" --only-binary :all: "onnx-asr[cpu,hub]"
+  uv pip install -q --python "$VENV/bin/python" --only-binary :all: "onnx-asr[cpu,hub]==0.12.0"
   "$VENV/bin/python" "$T/scripts/transcribe.py" --download
   ok "Parakeet installed"
 fi
