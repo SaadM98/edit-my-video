@@ -70,7 +70,7 @@ def transcribe(model, audio: np.ndarray, rate: int) -> list[dict]:
 def main() -> None:
     model = onnx_asr.load_model(
         "nemo-parakeet-tdt-0.6b-v3",
-        quantization=os.environ.get("EMV_PARAKEET_QUANT", "int8") or None,
+        quantization=os.environ.get("EMV_PARAKEET_QUANT") or None,  # full precision, like the Apple version
         providers=["CPUExecutionProvider"],
     ).with_timestamps()
     if sys.argv[1] == "--download":

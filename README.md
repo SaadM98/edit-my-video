@@ -21,6 +21,7 @@ tab in the Claude desktop app) or Codex. A normal Claude chat cannot install it.
 > Install the edit-my-video skill from https://github.com/SaadM98/edit-my-video: install git or Homebrew first if they are missing, clone it to ~/Developer/edit-my-video, run `bash ~/Developer/edit-my-video/install.sh`, then tell me when it is ready.
 
 The installer does everything (ffmpeg, Node, speech-to-text, the video renderer, sound effects) and is safe to re-run.
+The first install downloads a few gigabytes (mostly the speech model), so use good Wi-Fi and have 8 GB of free space.
 On a Mac without `git`, run `xcode-select --install` first. Updates arrive automatically: the skill pulls the latest
 version each time a video is edited.
 
