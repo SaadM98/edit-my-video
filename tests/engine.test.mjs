@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { groups } from "../scripts/takes.mjs";
 import { groupFaces, headOf, isScenery, trackFromFaces } from "../scripts/framing.mjs";
@@ -256,14 +255,17 @@ test("motion library: with too few stars, they still come before the suggestions
   assert.deepEqual(offered({ items, state }, () => 0).map((x) => x.id[0]), ["s", "s", "p", "p"]);
 });
 
+// Real WebP files kept here: some ffmpeg builds (Intel Mac) read the format but cannot write it.
+const WIDE = Buffer.from("UklGRkwAAABXRUJQVlA4IEAAAABQAwCdASogABIAPpFCnEolo6KhqAgAsBIJZQDGqoAAQFEcAAD+7tPf/uOwN14t//ucD/ucD/ucD+NspCdnCgAA", "base64");
+const TALL = Buffer.from("UklGRkoAAABXRUJQVlA4ID4AAAAQAwCdASoSACAAPpFCnEolo6KhqAgAsBIJZQDMHBapagAA/vVYv/+5wP/9nA//2cD+Ov9eqWuTjgLLeAAAAA==", "base64");
+
 test("motion library: picture sheets hold every look, 25 to a sheet, even when a picture is missing", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "emv lib é-"));
   fs.mkdirSync(path.join(dir, "posters"));
   const list = Array.from({ length: 27 }, (_, i) => ({ id: "x" + i }));
   for (const [i, x] of list.entries()) {
     if (i === 3) continue; // no picture, and no address to fetch one from
-    const made = spawnSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=red:s=${i % 2 ? "320x180" : "180x320"}`, "-frames:v", "1", path.join(dir, "posters", x.id + ".webp")]);
-    assert.equal(made.status, 0, String(made.stderr));
+    fs.writeFileSync(path.join(dir, "posters", x.id + ".webp"), i % 2 ? WIDE : TALL);
   }
   const sheets = await overview(list, dir);
   assert.equal(sheets.length, 2);
